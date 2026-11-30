@@ -30,7 +30,7 @@ class FeedsViewModel(
 ) : DIAwareViewModel(di) {
     private val repository: Repository by instance()
     private val localFolderSync: LocalFolderSync by instance()
-    private val application: Application by instance()
+    private val app: Application by instance()
     val items: Flow<PagingData<FeedUnreadCount>> =
         repository.getPagedNavDrawerItems().cachedIn(viewModelScope)
 
@@ -52,7 +52,7 @@ class FeedsViewModel(
         viewModelScope.launch {
             startedEpisodes.value =
                 withContext(Dispatchers.IO) {
-                    val started = EpisodeStore(application).started().take(MAX_STARTED)
+                    val started = EpisodeStore(app).started().take(MAX_STARTED)
                     continueItems(started, repository.getEpisodesToContinue(started.map { it.itemId }))
                 }
         }

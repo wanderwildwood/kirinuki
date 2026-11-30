@@ -26,7 +26,7 @@ class ArticleListViewModel(
 ) : DIAwareViewModel(di) {
     private val repository: Repository by instance()
     private val localFolderSync: LocalFolderSync by instance()
-    private val application: Application by instance()
+    private val app: Application by instance()
     private val filePathProvider: FilePathProvider by instance()
 
     val items: Flow<PagingData<FeedListItem>> =
@@ -39,7 +39,7 @@ class ArticleListViewModel(
      */
     suspend fun onPhoneIds(): Set<Long> =
         withContext(Dispatchers.IO) {
-            EpisodeStore(application).keptIds() + DownloadedArticles.ids(filePathProvider.fullArticleDir)
+            EpisodeStore(app).keptIds() + DownloadedArticles.ids(filePathProvider.fullArticleDir)
         }
 
     val screenTitle = repository.getScreenTitleForCurrentFeedOrTag()
