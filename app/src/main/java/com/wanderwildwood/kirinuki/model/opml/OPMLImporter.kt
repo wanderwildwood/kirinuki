@@ -7,6 +7,7 @@ import com.wanderwildwood.kirinuki.archmodel.darkThemePreferenceFromString
 import com.wanderwildwood.kirinuki.archmodel.feedItemStyleFromString
 import com.wanderwildwood.kirinuki.archmodel.itemOpenerFromString
 import com.wanderwildwood.kirinuki.archmodel.linkOpenerFromString
+import com.wanderwildwood.kirinuki.archmodel.mainPageShowsFromString
 import com.wanderwildwood.kirinuki.archmodel.sortingOptionsFromString
 import com.wanderwildwood.kirinuki.archmodel.swipeAsReadFromString
 import com.wanderwildwood.kirinuki.archmodel.syncFrequencyFromString
@@ -72,6 +73,7 @@ open class OPMLImporter(
             UserSettings.SETTING_SYNC_ONLY_WIFI -> settingsStore.setSyncOnlyOnWifi(value.toBoolean())
             UserSettings.SETTING_EPISODES_ONLY_WIFI -> settingsStore.setEpisodesOnlyOnWifi(value.toBoolean())
             UserSettings.SETTING_PODCASTS_IN_ALL_FEEDS -> settingsStore.setPodcastsInAllFeeds(value.toBoolean())
+            UserSettings.SETTING_MAIN_PAGE_SHOWS -> settingsStore.setMainPageShows(mainPageShowsFromString(value))
             UserSettings.SETTING_PODCASTS_UNPLAYED_ONLY -> settingsStore.setPodcastsUnplayedOnly(value.toBoolean())
             UserSettings.SETTING_SYNC_FREQ ->
                 settingsStore.setSyncFrequency(

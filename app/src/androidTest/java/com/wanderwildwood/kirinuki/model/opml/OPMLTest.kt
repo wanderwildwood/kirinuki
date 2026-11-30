@@ -815,6 +815,7 @@ class OPMLTest : DIAware {
                         UserSettings.SETTING_SYNC_ONLY_WIFI -> "false"
                         UserSettings.SETTING_EPISODES_ONLY_WIFI -> "true"
                         UserSettings.SETTING_PODCASTS_IN_ALL_FEEDS -> "false"
+                        UserSettings.SETTING_MAIN_PAGE_SHOWS -> "podcasts"
                         UserSettings.SETTING_PODCASTS_UNPLAYED_ONLY -> "false"
                         UserSettings.SETTING_IMG_ONLY_WIFI -> "true"
                         UserSettings.SETTING_IMG_SHOW_THUMBNAILS -> "false"
