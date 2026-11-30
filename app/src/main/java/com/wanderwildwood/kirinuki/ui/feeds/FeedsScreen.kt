@@ -17,8 +17,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
@@ -152,6 +154,21 @@ fun FeedsScreen(
                         DottedRule(start = 20.dp)
                     }
         Box(Modifier.weight(1f)) {
+            // Continue is read off the main thread, so it can arrive after the list is laid out.
+            // A list keeps the row it had at the top when rows go in above it, which would leave
+            // Continue above page one; a list that was at its top is asked to stay at its top.
+            val hasContinue = continueList.isNotEmpty()
+            val hadContinue = remember { booleanArrayOf(hasContinue) }
+            if (hasContinue != hadContinue[0]) {
+                val atTop =
+                    Snapshot.withoutReadObservation {
+                        listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+                    }
+                if (continueArrivedAtTop(hadContinue[0], hasContinue, atTop)) {
+                    listState.requestScrollToItem(0)
+                }
+                hadContinue[0] = hasContinue
+            }
             PagedColumn(
                 state = listState,
                 onPullAtTop = pull::pull,
@@ -254,6 +271,17 @@ fun FeedsScreen(
 }
 
 private const val CONTINUE_SHOWN = 3
+
+/**
+ * Whether the list must be put back at its top: the Continue rows have just appeared
+ * ([had] false, [has] true) above a list that stood at its first row ([atTop]). A reader
+ * who has paged on keeps their place.
+ */
+internal fun continueArrivedAtTop(
+    had: Boolean,
+    has: Boolean,
+    atTop: Boolean,
+): Boolean = !had && has && atTop
 
 /** An episode with a place in it: its title, then its show and how far in. */
 @Composable
