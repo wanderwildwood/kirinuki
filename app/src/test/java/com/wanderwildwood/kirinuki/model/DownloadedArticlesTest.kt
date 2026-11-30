@@ -80,4 +80,16 @@ class DownloadedArticlesTest {
         DownloadedArticles.moveOutOfCache(from = File(tmp.root, "missing"), to = to)
         assertFalse(to.exists())
     }
+
+    @Test
+    fun theIdsAreTheArticlesWhoseWholeTextIsThere() {
+        val dir = tmp.newFolder("full_ids")
+        article(dir, 7)
+        article(dir, 12)
+        File(dir, "notes.txt").writeText("x")
+        File(dir, "abc.full.html.gz").writeText("x")
+
+        assertEquals(setOf(7L, 12L), DownloadedArticles.ids(dir))
+        assertEquals(emptySet(), DownloadedArticles.ids(File(dir, "missing")))
+    }
 }

@@ -692,11 +692,22 @@ class Repository(
     val allTags: Flow<List<String>> = feedStore.allTags
 
     fun getPagedNavDrawerItems(): Flow<PagingData<FeedUnreadCount>> =
-        combine(expandedTags, settingsStore.podcastsInAllFeeds) { tags, includePodcasts ->
-            tags to includePodcasts
-        }.flatMapLatest { (tags, includePodcasts) ->
-            feedStore.getPagedNavDrawerItems(tags, includePodcasts)
+        combine(expandedTags, settingsStore.podcastsInAllFeeds, settingsStore.mainPageShows) { tags, includePodcasts, shows ->
+            Triple(tags, includePodcasts, shows)
+        }.flatMapLatest { (tags, includePodcasts, shows) ->
+            feedStore.getPagedNavDrawerItems(
+                expandedTags = tags,
+                includePodcasts = includePodcasts,
+                showPodcasts = shows.showsPodcasts,
+                showArticles = shows.showsArticles,
+            )
         }
+
+    suspend fun getEpisodesToContinue(ids: List<Long>) = feedItemStore.getEpisodesToContinue(ids)
+
+    val mainPageShows: StateFlow<MainPageShows> = settingsStore.mainPageShows
+
+    fun setMainPageShows(value: MainPageShows) = settingsStore.setMainPageShows(value)
 
     val podcastsInAllFeeds: StateFlow<Boolean> = settingsStore.podcastsInAllFeeds
 

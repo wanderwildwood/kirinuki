@@ -29,6 +29,7 @@ import com.mudita.mmd.components.switcher.SwitchMMD
 import com.mudita.mmd.components.text.TextMMD
 import com.mudita.mmd.components.top_app_bar.TopAppBarMMD
 import com.wanderwildwood.kirinuki.R
+import com.wanderwildwood.kirinuki.archmodel.MainPageShows
 import com.wanderwildwood.kirinuki.archmodel.SyncFrequency
 import com.wanderwildwood.kirinuki.model.DownloadedArticles
 import com.wanderwildwood.kirinuki.podcast.EpisodeButtons
@@ -64,6 +65,7 @@ fun SettingsScreen(
     val episodesOnlyOnWifi by viewModel.episodesOnlyOnWifi.collectAsStateWithLifecycle()
     val episodeButtons by viewModel.episodeButtons.collectAsStateWithLifecycle()
     val podcastsInAllFeeds by viewModel.podcastsInAllFeeds.collectAsStateWithLifecycle()
+    val mainPageShows by viewModel.mainPageShows.collectAsStateWithLifecycle()
     val turnWithPhone by viewModel.turnWithPhone.collectAsStateWithLifecycle()
     val syncOnlyWhenCharging by viewModel.syncOnlyWhenCharging.collectAsStateWithLifecycle()
     val syncFrequency by viewModel.syncFrequency.collectAsStateWithLifecycle()
@@ -166,6 +168,30 @@ fun SettingsScreen(
                     subtitle = stringResource(R.string.podcasts_in_all_feeds_summary),
                     checked = podcastsInAllFeeds,
                     onCheckedChange = viewModel::setPodcastsInAllFeeds,
+                )
+            }
+            // Three choices, so a tap goes to the next; the line under it says what the one
+            // chosen leaves out.
+            item {
+                ChoiceRow(
+                    title = stringResource(R.string.main_page_shows),
+                    value =
+                        stringResource(
+                            when (mainPageShows) {
+                                MainPageShows.EVERYTHING -> R.string.main_page_everything
+                                MainPageShows.PODCASTS -> R.string.main_page_podcasts
+                                MainPageShows.ARTICLES -> R.string.main_page_articles
+                            },
+                        ),
+                    note =
+                        stringResource(
+                            when (mainPageShows) {
+                                MainPageShows.EVERYTHING -> R.string.main_page_everything_summary
+                                MainPageShows.PODCASTS -> R.string.main_page_podcasts_summary
+                                MainPageShows.ARTICLES -> R.string.main_page_articles_summary
+                            },
+                        ),
+                    onClick = { viewModel.setMainPageShows(mainPageShows.next()) },
                 )
             }
             item {

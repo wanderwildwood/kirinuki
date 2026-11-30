@@ -7,7 +7,13 @@ import androidx.paging.cachedIn
 import com.wanderwildwood.kirinuki.archmodel.Repository
 import com.wanderwildwood.kirinuki.base.DIAwareViewModel
 import com.wanderwildwood.kirinuki.background.runOnceRssSync
+import android.app.Application
+import com.wanderwildwood.kirinuki.model.DownloadedArticles
 import com.wanderwildwood.kirinuki.model.FeedListItem
+import com.wanderwildwood.kirinuki.podcast.EpisodeStore
+import com.wanderwildwood.kirinuki.util.FilePathProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -20,9 +26,21 @@ class ArticleListViewModel(
 ) : DIAwareViewModel(di) {
     private val repository: Repository by instance()
     private val localFolderSync: LocalFolderSync by instance()
+    private val application: Application by instance()
+    private val filePathProvider: FilePathProvider by instance()
 
     val items: Flow<PagingData<FeedListItem>> =
         repository.getCurrentFeedListItems().cachedIn(viewModelScope)
+
+    /**
+     * The items that work with the radio off: an episode whose sound is on the phone, an
+     * article whose whole text is. Read from the folders, so it is asked for again whenever
+     * the list or the screen changes. Both kinds are item ids, so one set holds them.
+     */
+    suspend fun onPhoneIds(): Set<Long> =
+        withContext(Dispatchers.IO) {
+            EpisodeStore(application).keptIds() + DownloadedArticles.ids(filePathProvider.fullArticleDir)
+        }
 
     val screenTitle = repository.getScreenTitleForCurrentFeedOrTag()
 

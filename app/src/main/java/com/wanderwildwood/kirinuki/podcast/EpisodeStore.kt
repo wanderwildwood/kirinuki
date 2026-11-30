@@ -30,6 +30,22 @@ class EpisodeStore(
 
     fun finished(itemId: Long): Boolean = prefs.getBoolean(FINISHED + itemId, false)
 
+    /** The episodes started and not heard to the end, the one stopped most recently first. */
+    fun started(): List<StartedEpisode> = startedEpisodes(prefs.all)
+
+    /**
+     * The episodes whose sound is whole on the phone, by item id. Reads the folder and asks
+     * [downloadState] about each, so one still arriving is left out. Off the main thread.
+     */
+    fun keptIds(): Set<Long> =
+        appContext
+            .getExternalFilesDir(DIR)
+            ?.listFiles()
+            ?.mapNotNull { it.name.toLongOrNull() }
+            ?.filter { downloadState(it) == DownloadState.Kept }
+            ?.toSet()
+            .orEmpty()
+
     fun savePosition(
         itemId: Long,
         positionMs: Long,
@@ -37,6 +53,7 @@ class EpisodeStore(
     ) {
         prefs.edit {
             putLong(POSITION + itemId, positionMs.coerceAtLeast(0L))
+            putLong(POSITION_AT + itemId, System.currentTimeMillis())
             if (durationMs > 0L) putLong(DURATION + itemId, durationMs)
             remove(FINISHED + itemId)
         }
@@ -49,6 +66,7 @@ class EpisodeStore(
     fun markFinished(itemId: Long) {
         prefs.edit {
             remove(POSITION + itemId)
+            remove(POSITION_AT + itemId)
             putBoolean(FINISHED + itemId, true)
         }
         removeDownload(itemId)
@@ -226,14 +244,15 @@ class EpisodeStore(
         private const val DIR = "episodes"
         private const val NONE = -1L
 
-        private const val POSITION = "position_"
-        private const val DURATION = "duration_"
-        private const val FINISHED = "finished_"
+        internal const val POSITION = "position_"
+        internal const val POSITION_AT = "positionat_"
+        internal const val DURATION = "duration_"
+        internal const val FINISHED = "finished_"
         private const val DOWNLOAD = "download_"
         private const val WIFI_ONLY = "wifionly_"
         private const val SPEED = "speed"
         private const val LAST = "last"
-        private val KEYED = listOf(POSITION, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY)
+        private val KEYED = listOf(POSITION, POSITION_AT, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY)
     }
 }
 

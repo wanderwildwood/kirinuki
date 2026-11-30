@@ -1,6 +1,7 @@
 package com.wanderwildwood.kirinuki.ui.settings
 
 import androidx.lifecycle.viewModelScope
+import com.wanderwildwood.kirinuki.archmodel.MainPageShows
 import com.wanderwildwood.kirinuki.archmodel.Repository
 import com.wanderwildwood.kirinuki.archmodel.SyncFrequency
 import com.wanderwildwood.kirinuki.base.DIAwareViewModel
@@ -39,6 +40,10 @@ class SettingsViewModel(
     val podcastsInAllFeeds: StateFlow<Boolean> = repository.podcastsInAllFeeds
 
     fun setPodcastsInAllFeeds(value: Boolean) = repository.setPodcastsInAllFeeds(value)
+
+    val mainPageShows: StateFlow<MainPageShows> = repository.mainPageShows
+
+    fun setMainPageShows(value: MainPageShows) = repository.setMainPageShows(value)
 
     val turnWithPhone: StateFlow<Boolean> = repository.turnWithPhone
 

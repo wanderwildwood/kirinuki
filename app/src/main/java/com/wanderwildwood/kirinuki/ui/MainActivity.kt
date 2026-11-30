@@ -358,6 +358,7 @@ class MainActivity : DIAwareComponentActivity() {
                 val viewModel: FeedsViewModel = entry.diAwareViewModel()
                 FeedsScreen(
                     onOpenFeed = { navController.navigate(Route.ARTICLES) },
+                    onOpenEpisode = { navController.navigate(Route.ARTICLE) },
                     onAddFeed = { navController.navigate(Route.addFeed("")) },
                     onEditFeed = { navController.navigate(Route.editFeed(it)) },
                     onSettings = { navController.navigate(Route.SETTINGS) },

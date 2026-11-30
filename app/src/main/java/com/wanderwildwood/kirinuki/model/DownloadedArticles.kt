@@ -21,6 +21,12 @@ object DownloadedArticles {
     val REMOVE_AFTER_DAYS = listOf(7, 30, 90, 0)
     const val DEFAULT_REMOVE_AFTER_DAYS = 30
 
+    /** The ids of the articles whose whole text is on the phone, for the mark on a list row. */
+    fun ids(dir: File): Set<Long> =
+        files(dir)
+            .mapNotNull { it.name.removeSuffix(SUFFIX).toLongOrNull() }
+            .toSet()
+
     fun size(dir: File): Long = files(dir).sumOf { it.length() }
 
     /**

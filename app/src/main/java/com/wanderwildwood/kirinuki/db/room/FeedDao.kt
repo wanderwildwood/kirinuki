@@ -191,7 +191,10 @@ interface FeedDao {
                 group by feed_id
             )
             -- no podcasts, no Podcasts row: its sum over nothing is null
-            where (id is not $ID_PODCASTS and id is not $ID_READING) or unread_count is not null
+            where ((id is not $ID_PODCASTS and id is not $ID_READING) or unread_count is not null)
+            -- Main page shows setting, the Podcasts row and its shows are section 1, sort 1 and 2
+            and (:showPodcasts or not (sort_section = 1 and sort_tag_or_feed in (1, 2)))
+            and (:showArticles or (sort_section = 1 and sort_tag_or_feed in (1, 2)))
             -- sort them
             order by sort_section, tag, sort_tag_or_feed, display_title collate nocase
         """,
@@ -199,6 +202,8 @@ interface FeedDao {
     fun getPagedNavDrawerItems(
         expandedTags: Set<String>,
         includePodcasts: Boolean,
+        showPodcasts: Boolean,
+        showArticles: Boolean,
     ): PagingSource<Int, FeedUnreadCount>
 
     @Query("UPDATE feeds SET notify = :notify WHERE id IS :id")

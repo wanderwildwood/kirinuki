@@ -526,6 +526,21 @@
   <string name="turn_with_phone_summary">Articles and capsules turn sideways when the phone does. Everything else stays upright.</string>
   <string name="podcasts_in_all_feeds_summary">Episodes and articles together, newest first. Podcasts keep their own row either way.</string>
   <string name="episode_kept">On this phone</string>
+  <!-- Settings: what the main page lists -->
+  <string name="main_page_shows">Main page shows</string>
+  <string name="main_page_everything">Everything</string>
+  <string name="main_page_podcasts">Podcasts only</string>
+  <string name="main_page_articles">Articles only</string>
+  <string name="main_page_everything_summary">Podcasts, articles and folders.</string>
+  <string name="main_page_podcasts_summary">Only the Podcasts row and its shows.</string>
+  <string name="main_page_articles_summary">Only articles and folders.</string>
+  <string name="main_page_empty">Nothing to show here. Change Main page shows in Settings.</string>
+  <!-- The Continue section at the top of the main page -->
+  <string name="continue_heading">Continue</string>
+  <string name="continue_more">%1$d more</string>
+  <string name="continue_fewer">Fewer</string>
+  <!-- A small mark on a row: its sound or text is on the phone and works with the radio off -->
+  <string name="on_phone_mark">On phone</string>
   <string name="episode_remove_armed">Remove — tap again</string>
   <string name="episode_download_failed">Download failed</string>
   <string name="episode_chapters">Chapters</string>

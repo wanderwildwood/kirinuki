@@ -15,6 +15,7 @@ import com.wanderwildwood.kirinuki.db.COL_PLAINSNIPPET
 import com.wanderwildwood.kirinuki.db.COL_TITLE
 import com.wanderwildwood.kirinuki.db.COL_URL
 import com.wanderwildwood.kirinuki.db.FEEDS_TABLE_NAME
+import com.wanderwildwood.kirinuki.model.ContinueEpisode
 import com.wanderwildwood.kirinuki.model.PREVIEW_COLUMNS
 import com.wanderwildwood.kirinuki.model.PreviewItem
 import kotlinx.coroutines.flow.Flow
@@ -417,6 +418,25 @@ interface FeedItemDao {
         currentId: Long,
         unplayedOnly: Boolean,
     ): List<Long>
+
+    /**
+     * Of these items, the audio episodes not yet played, with the name of their show. For the
+     * Continue section: the order is the caller's, not the query's.
+     */
+    @Query(
+        """
+        SELECT feed_items.id AS id,
+               feed_items.plain_title AS title,
+               coalesce(nullif(feeds.custom_title, ''), feeds.title, '') AS feedTitle
+        FROM feed_items
+        LEFT JOIN feeds ON feeds.id = feed_items.feed_id
+        WHERE feed_items.id IN (:ids)
+          AND feed_items.enclosure_type LIKE 'audio/%'
+          AND feed_items.block_time IS NULL
+          AND feed_items.read_time IS NULL
+        """,
+    )
+    suspend fun loadEpisodesToContinue(ids: List<Long>): List<ContinueEpisode>
 
     /** A podcast is a feed with any audio episode, as [PODCAST_FEED_IDS] has it. */
     @Query("SELECT EXISTS(SELECT 1 FROM feed_items WHERE feed_id IS :feedId AND enclosure_type LIKE 'audio/%')")

@@ -14,6 +14,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +61,12 @@ fun ArticleListScreen(
     val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning)
     val isPodcastList by viewModel.isPodcastList.collectAsStateWithLifecycle(initialValue = false)
     val unplayedOnly by viewModel.unplayedOnly.collectAsStateWithLifecycle()
+
+    // Which rows are on the phone: asked again when the list changes and when the screen comes back,
+    // since a download finishes or is removed while another screen is up.
+    var resumes by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
+    val onPhone by produceState(emptySet<Long>(), items.itemCount, resumes) { value = viewModel.onPhoneIds() }
 
     // One feed open: the bar above the list already says whose these are, and the name
     // under every title is that same word again, once per row. A tag and the two lists
@@ -158,6 +170,7 @@ fun ArticleListScreen(
                     ArticleRow(
                         item = item,
                         showFeedName = showFeedName,
+                        onPhone = item.id in onPhone,
                         onClick = {
                             viewModel.open(item.id)
                             viewModel.markAsOpened(item.id)
@@ -176,6 +189,7 @@ fun ArticleListScreen(
 private fun ArticleRow(
     item: FeedListItem,
     showFeedName: Boolean,
+    onPhone: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -203,6 +217,10 @@ private fun ArticleRow(
                 )
             }
             TextMMD(text = item.pubDate, maxLines = 1)
+            // Plain words, the way the rest of the row is: it works with the radio off.
+            if (onPhone) {
+                TextMMD(text = stringResource(R.string.on_phone_mark), maxLines = 1)
+            }
         }
     }
 }

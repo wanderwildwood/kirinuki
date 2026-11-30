@@ -16,6 +16,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,7 +44,10 @@ import com.wanderwildwood.kirinuki.db.room.READING_EXPANDED_KEY
 import com.wanderwildwood.kirinuki.db.room.ID_SAVED_ARTICLES
 import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 import com.wanderwildwood.kirinuki.db.room.PODCASTS_EXPANDED_KEY
+import com.wanderwildwood.kirinuki.archmodel.MainPageShows
 import com.wanderwildwood.kirinuki.model.FeedUnreadCount
+import com.wanderwildwood.kirinuki.podcast.ContinueItem
+import com.wanderwildwood.kirinuki.podcast.clockText
 import com.wanderwildwood.kirinuki.ui.compose.components.BarIcon
 import com.wanderwildwood.kirinuki.ui.compose.theme.Icons
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +65,7 @@ import androidx.compose.ui.semantics.stateDescription
 @Composable
 fun FeedsScreen(
     onOpenFeed: () -> Unit,
+    onOpenEpisode: () -> Unit,
     onAddFeed: () -> Unit,
     onEditFeed: (Long) -> Unit,
     onSettings: () -> Unit,
@@ -68,6 +77,12 @@ fun FeedsScreen(
     val expandedTags by viewModel.expandedTags.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning)
+    val continueList by viewModel.continueList.collectAsStateWithLifecycle()
+    val mainPageShows by viewModel.mainPageShows.collectAsStateWithLifecycle()
+    var continueAll by rememberSaveable { mutableStateOf(false) }
+
+    // The place moves while an episode plays, so it is read again each time this page returns.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.reloadContinue() }
 
     Scaffold(
         modifier = modifier,
@@ -114,7 +129,10 @@ fun FeedsScreen(
         }
         if (items.itemCount == 0) {
             TextMMD(
-                text = stringResource(R.string.no_feeds_yet),
+                text =
+                    stringResource(
+                        if (mainPageShows == MainPageShows.EVERYTHING) R.string.no_feeds_yet else R.string.main_page_empty,
+                    ),
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -139,6 +157,54 @@ fun FeedsScreen(
                 onPullAtTop = pull::pull,
                 showCutRow = true,
             ) {
+                // Started and not finished, newest first; nothing at all when there is none.
+                // Three, and a row for the rest.
+                if (continueList.isNotEmpty()) {
+                    item(key = "continue-heading") {
+                        TextMMD(
+                            text = stringResource(R.string.continue_heading),
+                            fontWeight = FontWeight.Bold,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
+                        DottedRule(start = 16.dp)
+                    }
+                    val shown = if (continueAll) continueList else continueList.take(CONTINUE_SHOWN)
+                    items(
+                        count = shown.size,
+                        key = { index -> "continue-${shown[index].itemId}" },
+                    ) { index ->
+                        val episode = shown[index]
+                        ContinueRow(
+                            item = episode,
+                            onClick = {
+                                viewModel.openEpisode(episode.itemId)
+                                onOpenEpisode()
+                            },
+                        )
+                        DottedRule(start = 16.dp)
+                    }
+                    if (continueList.size > CONTINUE_SHOWN) {
+                        item(key = "continue-more") {
+                            TextMMD(
+                                text =
+                                    if (continueAll) {
+                                        stringResource(R.string.continue_fewer)
+                                    } else {
+                                        stringResource(R.string.continue_more, continueList.size - CONTINUE_SHOWN)
+                                    },
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { continueAll = !continueAll }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                            DottedRule(start = 16.dp)
+                        }
+                    }
+                }
                 items(
                     count = items.itemCount,
                     key = { index -> items.peek(index)?.let { "${it.id}/${it.tag}" } ?: index },
@@ -183,6 +249,48 @@ fun FeedsScreen(
                 }
             }
         }
+        }
+    }
+}
+
+private const val CONTINUE_SHOWN = 3
+
+/** An episode with a place in it: its title, then its show and how far in. */
+@Composable
+private fun ContinueRow(
+    item: ContinueItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        TextMMD(
+            text = item.title,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextMMD(
+                text = item.feedTitle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            TextMMD(
+                text =
+                    if (item.durationMs > 0L) {
+                        stringResource(R.string.episode_position_of, clockText(item.positionMs), clockText(item.durationMs))
+                    } else {
+                        clockText(item.positionMs)
+                    },
+                maxLines = 1,
+            )
         }
     }
 }

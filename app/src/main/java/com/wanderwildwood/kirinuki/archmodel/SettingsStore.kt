@@ -282,6 +282,15 @@ class SettingsStore(
         sp.edit().putBoolean(PREF_PODCASTS_IN_ALL_FEEDS, value).apply()
     }
 
+    // What the main page lists: everything, or only the podcasts, or only the reading.
+    private val _mainPageShows = MutableStateFlow(mainPageShowsFromString(sp.getString(PREF_MAIN_PAGE_SHOWS, null)))
+    val mainPageShows = _mainPageShows.asStateFlow()
+
+    fun setMainPageShows(value: MainPageShows) {
+        _mainPageShows.value = value
+        sp.edit().putString(PREF_MAIN_PAGE_SHOWS, value.name.lowercase()).apply()
+    }
+
     // Whether the readers turn sideways with the phone.
     private val _turnWithPhone = MutableStateFlow(sp.getBoolean(PREF_TURN_WITH_PHONE, true))
     val turnWithPhone = _turnWithPhone.asStateFlow()
@@ -722,6 +731,7 @@ const val PREF_SYNC_ONLY_WIFI = "pref_sync_only_wifi"
 const val PREF_EPISODES_ONLY_WIFI = "pref_episodes_only_wifi"
 const val PREF_EPISODE_BUTTONS = "pref_episode_buttons"
 const val PREF_PODCASTS_IN_ALL_FEEDS = "pref_podcasts_in_all_feeds"
+const val PREF_MAIN_PAGE_SHOWS = "pref_main_page_shows"
 const val PREF_PODCASTS_UNPLAYED_ONLY = "pref_podcasts_unplayed_only"
 const val PREF_TURN_WITH_PHONE = "pref_turn_with_phone"
 const val PREF_SYNC_FREQ = "pref_sync_freq"
