@@ -45,6 +45,8 @@ class KirinukiJobService : DIAwareJobService() {
 
         return when (params.jobId) {
             BackgroundJobId.RSS_SYNC.jobId -> {
+                // From here until it ends, a new ask waits for this one rather than stopping it.
+                RssSyncRequests.started(syncRequestOf(params.extras), System.currentTimeMillis())
                 runJob(RssSyncJob(context = this, params = params))
             }
             BackgroundJobId.RSS_SYNC_PERIODIC.jobId -> {
@@ -89,9 +91,17 @@ class KirinukiJobService : DIAwareJobService() {
     private fun runJob(job: BackgroundJob): Boolean {
         jobs[job.jobId] =
             coroutineScope.launch {
-                job.doWork()
-                jobFinished(job.params, false)
-                jobs.remove(job.jobId)
+                try {
+                    job.doWork()
+                    jobFinished(job.params, false)
+                    jobs.remove(job.jobId)
+                } finally {
+                    // Run through or stopped: what was asked meanwhile is asked now, after this
+                    // job is done with, so scheduling it cannot stop this one.
+                    if (job.jobId == BackgroundJobId.RSS_SYNC.jobId) {
+                        RssSyncRequests.finished()?.let { requestRssSync(di, it) }
+                    }
+                }
             }
 
         // True means we're doing work in a coroutine.

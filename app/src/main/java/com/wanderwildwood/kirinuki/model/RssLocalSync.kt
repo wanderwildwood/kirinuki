@@ -84,6 +84,8 @@ class RssLocalSync(
         minFeedAgeMinutes: Int = 5,
         // Used in tests to force network without having to wait
         debugReallyForceNetwork: Boolean = false,
+        // A pass that follows one that ran: feeds fetched since this time (epoch ms) are left out.
+        staleBefore: Long = 0L,
     ): Boolean {
         logDebug(LOG_TAG, "${Thread.currentThread().name}: Taking sync mutex")
         return syncMutex.withLock {
@@ -98,6 +100,7 @@ class RssLocalSync(
                         forceNetwork = forceNetwork,
                         minFeedAgeMinutes = minFeedAgeMinutes,
                         debugReallyForceNetwork = debugReallyForceNetwork,
+                        staleBefore = staleBefore,
                     )
                 } finally {
                     repository.setSyncWorkerRunning(false)
@@ -114,7 +117,11 @@ class RssLocalSync(
         minFeedAgeMinutes: Int = 5,
         // Used in tests to force network without having to wait
         debugReallyForceNetwork: Boolean = false,
+        staleBefore: Long = 0L,
     ): Boolean {
+        // A pass that follows one that ran fetches only what that one did not, and its server
+        // sync was done by that one.
+        val followUp = staleBefore > 0L && !debugReallyForceNetwork
         var result = false
         var needFullTextSync = false
         val tried = java.util.concurrent.atomic.AtomicInteger()
@@ -127,7 +134,7 @@ class RssLocalSync(
             measureTimeMillis {
                 try {
                     supervisorScope {
-                        val staleTime: Long =
+                        val baseStaleTime: Long =
                             if (debugReallyForceNetwork) {
                                 Instant.now().plus(1, ChronoUnit.DAYS).toEpochMilli()
                             } else if (forceNetwork) {
@@ -139,11 +146,12 @@ class RssLocalSync(
                                     .minus(minFeedAgeMinutes.toLong().coerceAtLeast(1), ChronoUnit.MINUTES)
                                     .toEpochMilli()
                             }
+                        val staleTime = if (followUp) minOf(baseStaleTime, staleBefore) else baseStaleTime
                         // Sync with a feed server, when it is on, goes first: it brings the
                         // subscriptions and the articles of every feed the server has, so those
                         // are not fetched from their sites below. A failure there is one line
                         // on the pull, under the server's name, like a feed that failed.
-                        val serverFailure = serverSync.syncNow(keepReadPerFeed = maxFeedItemCount)
+                        val serverFailure = if (followUp) null else serverSync.syncNow(keepReadPerFeed = maxFeedItemCount)
                         if (serverFailure != null) {
                             failed.incrementAndGet()
                             failedTitles.add(serverFailure.title)
@@ -161,7 +169,7 @@ class RssLocalSync(
                         // A folder on the phone is read, not fetched: no network for it.
                         val folders = candidates.filter { it.isLocalFolder }
                         val feedsToFetch = candidates.filterNot { it.isSavedPages || it.isLocalFolder }
-                        tried.set(feedsToFetch.size + folders.size + if (serverSync.isOn) 1 else 0)
+                        tried.set(feedsToFetch.size + folders.size + if (serverSync.isOn && !followUp) 1 else 0)
                         folders.forEach { folder ->
                             if (!localFolderSync.sync(folder)) {
                                 failed.incrementAndGet()
@@ -214,7 +222,9 @@ class RssLocalSync(
                 } catch (e: Throwable) {
                     Log.e(LOG_TAG, "Outer error", e)
                 } finally {
-                    repository.setSyncOutcome(SyncOutcome(tried = tried.get(), failed = failed.get(), ok = result, failedTitles = failedTitles.toList(), failures = failures.toList()))
+                    // A pass that followed another and found nothing left to fetch says nothing,
+                    // so it does not cover what that one came to.
+                    if (!(followUp && result && tried.get() == 0)) repository.setSyncOutcome(SyncOutcome(tried = tried.get(), failed = failed.get(), ok = result, failedTitles = failedTitles.toList(), failures = failures.toList()))
                     if (needFullTextSync) {
                         runOnceFullTextSync(
                             di = di,

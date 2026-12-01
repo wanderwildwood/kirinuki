@@ -25,6 +25,12 @@ import java.time.Duration
 
 const val ARG_FORCE_NETWORK = "force_network"
 
+/** Feeds fetched since this time (epoch ms) are left out; 0 leaves none out. */
+const val ARG_STALE_BEFORE = "stale_before"
+
+/** Whether the reader asked for this sync, so a pass merged into it keeps that. */
+const val ARG_USER_INITIATED = "user_initiated"
+
 private const val MIN_FEED_AGE_MINUTES = "min_feed_age_minutes"
 
 class RssSyncJob(
@@ -44,12 +50,14 @@ class RssSyncJob(
             val feedTag = params.extras.getString(ARG_FEED_TAG) ?: ""
             val forceNetwork = params.extras.getBoolean(ARG_FORCE_NETWORK, false)
             val minFeedAgeMinutes = params.extras.getInt(MIN_FEED_AGE_MINUTES, 5)
+            val staleBefore = params.extras.getLong(ARG_STALE_BEFORE, 0L)
 
             rssLocalSync.syncFeeds(
                 feedId = feedId,
                 feedTag = feedTag,
                 forceNetwork = forceNetwork,
                 minFeedAgeMinutes = minFeedAgeMinutes,
+                staleBefore = staleBefore,
             )
         } catch (e: Exception) {
             Log.e("KirinukiFeedSyncer", "Failure during sync", e)
@@ -64,6 +72,11 @@ class RssSyncJob(
     }
 }
 
+/**
+ * Asks for the feeds to be fetched. A sync already running is never stopped for this: the ask
+ * waits and runs when that one ends (see [RssSyncRequests]). One scheduled and not yet started
+ * is replaced by one that covers both asks.
+ */
 fun runOnceRssSync(
     di: DI,
     feedId: Long = ID_UNSET,
@@ -71,7 +84,21 @@ fun runOnceRssSync(
     forceNetwork: Boolean = false,
     triggeredByUser: Boolean,
 ) {
-    val repository: Repository by di.instance()
+    requestRssSync(
+        di,
+        SyncRequest(
+            feedId = feedId,
+            feedTag = feedTag,
+            forceNetwork = forceNetwork,
+            userInitiated = triggeredByUser,
+        ),
+    )
+}
+
+internal fun requestRssSync(
+    di: DI,
+    request: SyncRequest,
+) {
     val context: Application by di.instance()
     val jobScheduler: JobScheduler? = context.getSystemService()
 
@@ -80,25 +107,54 @@ fun runOnceRssSync(
         return
     }
 
+    if (!RssSyncRequests.offer(request)) {
+        Log.i(RssSyncJob.LOG_TAG, "A sync is running; this one waits for it to end")
+        return
+    }
+
+    // Scheduling again under the same id replaces what is waiting there, so it takes in what that asked for.
+    val pending = jobScheduler.getMyPendingJob(BackgroundJobId.RSS_SYNC.jobId)?.extras?.let(::syncRequestOf)
+    scheduleRssSync(di, jobScheduler, mergedRequest(pending, request))
+}
+
+internal fun syncRequestOf(extras: PersistableBundle): SyncRequest =
+    SyncRequest(
+        feedId = extras.getLong(ARG_FEED_ID, ID_UNSET),
+        feedTag = extras.getString(ARG_FEED_TAG) ?: "",
+        forceNetwork = extras.getBoolean(ARG_FORCE_NETWORK, false),
+        userInitiated = extras.getBoolean(ARG_USER_INITIATED, false),
+        staleBefore = extras.getLong(ARG_STALE_BEFORE, 0L),
+    )
+
+private fun scheduleRssSync(
+    di: DI,
+    jobScheduler: JobScheduler,
+    request: SyncRequest,
+) {
+    val repository: Repository by di.instance()
+    val context: Application by di.instance()
+
     val componentName = ComponentName(context, KirinukiJobService::class.java)
     val builder =
         JobInfo
             .Builder(BackgroundJobId.RSS_SYNC.jobId, componentName)
             .setRequiredNetworkType(
-                if (!forceNetwork && repository.syncOnlyOnWifi.value) {
+                if (!request.forceNetwork && repository.syncOnlyOnWifi.value) {
                     JobInfo.NETWORK_TYPE_UNMETERED
                 } else {
                     JobInfo.NETWORK_TYPE_ANY
                 },
             ).setExtras(
                 PersistableBundle().apply {
-                    putLong(ARG_FEED_ID, feedId)
-                    putString(ARG_FEED_TAG, feedTag)
-                    putBoolean(ARG_FORCE_NETWORK, forceNetwork)
+                    putLong(ARG_FEED_ID, request.feedId)
+                    putString(ARG_FEED_TAG, request.feedTag)
+                    putBoolean(ARG_FORCE_NETWORK, request.forceNetwork)
+                    putBoolean(ARG_USER_INITIATED, request.userInitiated)
+                    putLong(ARG_STALE_BEFORE, request.staleBefore)
                 },
             )
 
-    if (triggeredByUser && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    if (request.userInitiated && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         builder.setUserInitiated(true)
     }
 
