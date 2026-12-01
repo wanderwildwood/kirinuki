@@ -54,7 +54,10 @@ fun pulledAfter(outcome: SyncOutcome?): Pulled = when {
     outcome.interrupted -> Pulled.Interrupted(outcome.done, outcome.tried)
     outcome.ok && outcome.failures.size == 1 && outcome.failed == 1 -> Pulled.OneFailed(outcome.failures.single())
     !outcome.ok -> Pulled.Unreachable
-    outcome.tried > 0 && outcome.failed >= outcome.tried -> Pulled.Unreachable
+    // Every feed failed. Only when none of them could be connected to is it the connection;
+    // when the feeds failed for their own reasons, those are named, as for any other sync.
+    outcome.tried > 0 && outcome.failed >= outcome.tried &&
+        (outcome.failures.isEmpty() || outcome.failures.all { it.kind == FailKind.NO_CONNECTION }) -> Pulled.Unreachable
     outcome.failed > 0 -> Pulled.SomeFailed(outcome.failedTitles, outcome.failures)
     else -> Pulled.UpToDate
 }

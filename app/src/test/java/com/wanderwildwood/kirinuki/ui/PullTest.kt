@@ -26,6 +26,18 @@ class PullTest {
     }
 
     @Test
+    fun everyFeedFailingForItsOwnReasonIsNamedNotBlamedOnTheConnection() {
+        val why = listOf(
+            SyncFailure("Good Show", FailKind.SERVER_ANSWERED, 404),
+            SyncFailure("More Show", FailKind.NOT_A_FEED),
+        )
+        val pulled = pulledAfter(SyncOutcome(tried = 2, failed = 2, failedTitles = why.map { it.title }, failures = why))
+        assertEquals(Pulled.SomeFailed(why.map { it.title }, why), pulled)
+        val offline = listOf(SyncFailure("Good Show", FailKind.NO_CONNECTION), SyncFailure("More Show", FailKind.NO_CONNECTION))
+        assertEquals(Pulled.Unreachable, pulledAfter(SyncOutcome(tried = 2, failed = 2, failedTitles = offline.map { it.title }, failures = offline)))
+    }
+
+    @Test
     fun everyFeedFailingIsUnreachable() {
         assertEquals(Pulled.Unreachable, pulledAfter(SyncOutcome(tried = 3, failed = 3)))
         assertEquals(Pulled.Unreachable, pulledAfter(SyncOutcome(tried = 3, failed = 0, ok = false)))
