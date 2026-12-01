@@ -175,7 +175,7 @@ fun FeedsScreen(
                 showCutRow = true,
             ) {
                 // Started and not finished, newest first; nothing at all when there is none.
-                // Three, and a row for the rest.
+                // Three, and a row for the rest, directly under the heading.
                 if (continueList.isNotEmpty()) {
                     item(key = "continue-heading") {
                         TextMMD(
@@ -188,21 +188,7 @@ fun FeedsScreen(
                         )
                         DottedRule(start = 16.dp)
                     }
-                    val shown = if (continueAll) continueList else continueList.take(CONTINUE_SHOWN)
-                    items(
-                        count = shown.size,
-                        key = { index -> "continue-${shown[index].itemId}" },
-                    ) { index ->
-                        val episode = shown[index]
-                        ContinueRow(
-                            item = episode,
-                            onClick = {
-                                viewModel.openEpisode(episode.itemId)
-                                onOpenEpisode()
-                            },
-                        )
-                        DottedRule(start = 16.dp)
-                    }
+                    // The control sits under the heading, so it is whole on page one, never the cut row.
                     if (continueList.size > CONTINUE_SHOWN) {
                         item(key = "continue-more") {
                             TextMMD(
@@ -220,6 +206,21 @@ fun FeedsScreen(
                             )
                             DottedRule(start = 16.dp)
                         }
+                    }
+                    val shown = if (continueAll) continueList else continueList.take(CONTINUE_SHOWN)
+                    items(
+                        count = shown.size,
+                        key = { index -> "continue-${shown[index].itemId}" },
+                    ) { index ->
+                        val episode = shown[index]
+                        ContinueRow(
+                            item = episode,
+                            onClick = {
+                                viewModel.openEpisode(episode.itemId)
+                                onOpenEpisode()
+                            },
+                        )
+                        DottedRule(start = 16.dp)
                     }
                 }
                 items(
