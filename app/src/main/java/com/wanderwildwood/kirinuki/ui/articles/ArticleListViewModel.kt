@@ -17,6 +17,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import java.time.Instant
 import org.kodein.di.DI
@@ -53,6 +55,12 @@ class ArticleListViewModel(
     val syncProgress = repository.syncProgress
 
     val currentFeedAndTag: StateFlow<Pair<Long, String>> = repository.currentFeedAndTag
+
+    /** Whether the open feed has never been fetched: added or imported, waiting for its first sync. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val neverFetched: Flow<Boolean> =
+        combine(repository.currentFeedAndTag, repository.syncOutcome) { (feedId, _), _ -> feedId }
+            .mapLatest { feedId -> feedId > 0 && repository.getFeed(feedId)?.lastSync == Instant.EPOCH }
 
     /** Why the open feed's last fetch failed, until it is next fetched; null on a list that is not one feed. */
     val feedFailure: Flow<com.wanderwildwood.kirinuki.archmodel.FeedFailure?> =

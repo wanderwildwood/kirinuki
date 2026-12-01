@@ -108,6 +108,10 @@
   <string name="reason_too_large">too large</string>
   <string name="reason_sign_in_refused">login refused</string>
   <string name="reason_not_home_network">not on home network</string>
+  <!-- On a feed's own page, before its first fetch -->
+  <string name="feed_not_fetched_yet">Not fetched yet.</string>
+  <!-- Main page under Podcasts only: feeds not one item has been fetched for, so not yet known to be podcasts -->
+  <string name="nothing_fetched_heading">Nothing fetched yet</string>
   <!-- On a feed's own page, when its last fetch failed: the reason above, then when -->
   <string name="feed_last_failed">Last fetch failed: %1$s (%2$s)</string>
   <string name="feed_last_failed_plain">Last fetch failed (%1$s)</string>
@@ -410,7 +414,21 @@
   <string name="summary_only_notice">Only the summary the feed carried. Fetching the whole article does not always work.</string>
   <string name="add_feed_url">Feed address</string>
   <string name="add_feed_url_invalid">That does not look like an address the app can read. Use a web address such as example.com/feed.xml, or one that starts with gemini://, gopher:// or spartan://.</string>
-  <string name="opml_imported_count">Imported %1$d new feeds</string>
+  <!-- After an OPML import: "3 feeds added, 2 already here, 1 could not be used." -->
+  <string name="opml_result_sentence">%1$s.</string>
+  <plurals name="opml_result_added">
+    <item quantity="one">%d feed added</item>
+    <item quantity="other">%d feeds added</item>
+  </plurals>
+  <string name="opml_result_known">%1$d already here</string>
+  <string name="opml_result_unusable">%1$d could not be used</string>
+  <string name="opml_result_fetching">They are being fetched now.</string>
+  <string name="opml_result_wifi">They will be fetched on Wi-Fi.</string>
+  <string name="opml_result_unusable_heading">Not used</string>
+  <!-- An address from the file that was not imported, and why -->
+  <string name="opml_result_unusable_row">%1$s: %2$s</string>
+  <string name="opml_why_not_web">not a web address</string>
+  <string name="opml_why_bad">not a valid address</string>
   <string name="opml_exported_count">Saved %1$d feeds to the file</string>
   <string name="imported_feeds_from_opml">Feeds imported.</string>
   <string name="opml_import_ask_title">Import %1$s?</string>

@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
@@ -28,6 +29,7 @@ import com.wanderwildwood.kirinuki.base.DIAwareComponentActivity
 import com.wanderwildwood.kirinuki.base.diAwareViewModel
 import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 import com.wanderwildwood.kirinuki.model.opml.exportOpml
+import com.wanderwildwood.kirinuki.model.opml.OpmlImportResult
 import com.wanderwildwood.kirinuki.model.opml.importOpml
 import com.wanderwildwood.kirinuki.archmodel.SettingsStore
 import com.wanderwildwood.kirinuki.notifications.NotificationsWorker
@@ -320,18 +322,17 @@ class MainActivity : DIAwareComponentActivity() {
             )
         }
 
+        // What an import did stays up until closed: what was added, what was already here, what
+        // could not be used and why, and whether the new feeds wait for Wi-Fi.
+        var importResult by remember { mutableStateOf<OpmlImportResult?>(null) }
+        importResult?.let { result ->
+            OpmlImportResultDialog(result = result, onDismiss = { importResult = null })
+        }
         val importLauncher =
             rememberLauncherForActivityResult(FilesOpenDocument(writable = false)) { uri ->
                 uri ?: return@rememberLauncherForActivityResult
                 lifecycleScope.launch {
-                    val feedDao = di.direct.instance<FeedDao>()
-                    val before = feedDao.getFeedsOrderedByUrl().size
-                    importOpml(di, uri)
-                    val added = feedDao.getFeedsOrderedByUrl().size - before
-                    if (added > 0) {
-                        di.direct.instance<ToastMaker>()
-                            .makeToast(getString(R.string.opml_imported_count, added))
-                    }
+                    importResult = importOpml(di, uri)
                 }
             }
         val exportLauncher =

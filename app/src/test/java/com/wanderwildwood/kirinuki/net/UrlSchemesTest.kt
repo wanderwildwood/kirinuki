@@ -88,4 +88,43 @@ class UrlSchemesTest {
         assertEquals("example.com", addressIn(" example.com "))
         assertEquals("not an address", addressIn("not an address"))
     }
+
+    @Test
+    fun `podcast schemes in an opml file become the web address they stand for`() {
+        assertEquals("http://example.org/show.xml", opmlFeedAddress("itpc://example.org/show.xml"))
+        assertEquals("http://example.org/show.xml", opmlFeedAddress("ITPC://example.org/show.xml"))
+        assertEquals("http://example.org/show.xml", opmlFeedAddress("pcast://example.org/show.xml"))
+        assertEquals("http://example.org/show.xml", opmlFeedAddress("podcast://example.org/show.xml"))
+        assertEquals("http://example.org/rss", opmlFeedAddress("feed://example.org/rss"))
+        assertEquals("https://example.org/rss", opmlFeedAddress("feed:https://example.org/rss"))
+        assertEquals("https://example.org/rss", opmlFeedAddress("feed://https://example.org/rss"))
+    }
+
+    @Test
+    fun `an opml address is trimmed and otherwise left as written`() {
+        assertEquals("https://example.org/rss", opmlFeedAddress("  https://example.org/rss\n "))
+        assertEquals("gemini://example.space/log/", opmlFeedAddress("gemini://example.space/log/"))
+        assertEquals(null, opmlFeedAddress("   "))
+        // Not a scheme it knows: left for the import to refuse, and say so.
+        assertEquals("mailto:ada@example.org", opmlFeedAddress("mailto:ada@example.org"))
+    }
+
+    @Test
+    fun `http and https and a slash at the end are the same feed`() {
+        val forms = sameFeedAddresses("http://example.org/feed")
+        assertEquals("http://example.org/feed", forms.first())
+        assertEquals(
+            setOf("http://example.org/feed", "http://example.org/feed/", "https://example.org/feed", "https://example.org/feed/"),
+            forms.toSet(),
+        )
+        assertEquals(listOf("gemini://example.space/"), sameFeedAddresses("gemini://example.space/"))
+    }
+
+    @Test
+    fun `one key for every way of writing the same feed`() {
+        val key = sameFeedKey("https://Example.org/Show/")
+        assertEquals(key, sameFeedKey("http://example.org/Show"))
+        // The path keeps its case: two different files on one server stay two feeds.
+        assertNotEquals(key, sameFeedKey("http://example.org/show"))
+    }
 }

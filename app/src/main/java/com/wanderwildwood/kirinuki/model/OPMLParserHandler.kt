@@ -11,4 +11,7 @@ interface OPMLParserHandler {
     )
 
     suspend fun saveBlocklistPatterns(patterns: Iterable<String>)
+
+    /** Outlines that named an address the import could not use, so the result can list them. */
+    suspend fun skipped(outlines: List<com.wanderwildwood.kirinuki.model.opml.SkippedOutline>) {}
 }

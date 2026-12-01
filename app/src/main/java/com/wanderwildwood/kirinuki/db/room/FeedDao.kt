@@ -249,6 +249,22 @@ interface FeedDao {
     @Query("SELECT $COL_ID, $COL_TITLE, $COL_CUSTOM_TITLE FROM feeds ORDER BY $COL_TITLE COLLATE NOCASE")
     fun getAllFeedTitles(): Flow<List<FeedTitle>>
 
+    /**
+     * Feeds with nothing fetched yet: not one item. Whether one is a podcast is only known from its
+     * items, so these are shown apart under "Podcasts only" rather than not at all. The saved
+     * pages and the folders on the phone (both at a .kirinuki.invalid address) are not fetched.
+     */
+    @Query(
+        """
+        SELECT $COL_ID, $COL_TITLE, $COL_CUSTOM_TITLE
+        FROM feeds
+        WHERE NOT EXISTS (SELECT 1 FROM feed_items WHERE feed_items.feed_id = feeds.id)
+        AND url NOT LIKE '%.kirinuki.invalid/%'
+        ORDER BY $COL_TITLE COLLATE NOCASE
+        """,
+    )
+    fun getFeedsWithNothingFetched(): Flow<List<FeedTitle>>
+
     // Not filtering on currently_syncing so the refresh indicator doesn't go up and down due to
     // single threaded sync.
     @Query(

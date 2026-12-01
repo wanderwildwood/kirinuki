@@ -63,6 +63,7 @@ fun ArticleListScreen(
     val isPodcastList by viewModel.isPodcastList.collectAsStateWithLifecycle(initialValue = false)
     val unplayedOnly by viewModel.unplayedOnly.collectAsStateWithLifecycle()
     val feedFailure by viewModel.feedFailure.collectAsStateWithLifecycle(initialValue = null)
+    val neverFetched by viewModel.neverFetched.collectAsStateWithLifecycle(initialValue = false)
 
     // Which rows are on the phone: asked again when the list changes and when the screen comes back,
     // since a download finishes or is removed while another screen is up.
@@ -136,7 +137,10 @@ fun ArticleListScreen(
         }
         // The line above the list: how the sync just asked for went, and when there is none,
         // why this feed's last fetch failed -- which is also why a feed can stand empty.
-        val statusLine = pulledWords(pull.pulled, pull.pulledAt) ?: feedFailure?.let { feedFailureWords(it) }
+        val statusLine =
+            pulledWords(pull.pulled, pull.pulledAt)
+                ?: feedFailure?.let { feedFailureWords(it) }
+                ?: if (neverFetched) stringResource(R.string.feed_not_fetched_yet) else null
         if (items.itemCount == 0) {
             Column(
                 Modifier

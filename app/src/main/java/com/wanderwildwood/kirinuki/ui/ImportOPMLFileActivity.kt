@@ -25,6 +25,7 @@ import com.mudita.mmd.components.text.TextMMD
 import com.wanderwildwood.kirinuki.R
 import com.wanderwildwood.kirinuki.base.DIAwareComponentActivity
 import com.wanderwildwood.kirinuki.model.opml.OpmlPreview
+import com.wanderwildwood.kirinuki.model.opml.OpmlImportResult
 import com.wanderwildwood.kirinuki.model.opml.importOpml
 import com.wanderwildwood.kirinuki.model.opml.previewOpml
 import com.wanderwildwood.kirinuki.ui.compose.theme.HouseButton
@@ -51,7 +52,10 @@ class ImportOPMLFileActivity : DIAwareComponentActivity() {
 
         data object Importing : Step
 
-        data object Done : Step
+        /** Imported; [result] says what came of it, null if the file could not be read after all. */
+        data class Done(
+            val result: OpmlImportResult?,
+        ) : Step
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,8 +115,7 @@ class ImportOPMLFileActivity : DIAwareComponentActivity() {
                                 onClick = {
                                     step = Step.Importing
                                     lifecycleScope.launch {
-                                        importOpml(di, uri!!)
-                                        step = Step.Done
+                                        step = Step.Done(importOpml(di, uri!!))
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -133,8 +136,13 @@ class ImportOPMLFileActivity : DIAwareComponentActivity() {
                             )
                         }
 
-                        Step.Done -> {
-                            TextMMD(text = stringResource(R.string.imported_feeds_from_opml))
+                        is Step.Done -> {
+                            val result = s.result
+                            if (result == null) {
+                                TextMMD(text = stringResource(R.string.failed_to_import_OPML))
+                            } else {
+                                OpmlImportSummary(result)
+                            }
                             ButtonMMD(
                                 onClick = { onNavigateUpFromIntentActivities() },
                                 modifier = Modifier.fillMaxWidth(),

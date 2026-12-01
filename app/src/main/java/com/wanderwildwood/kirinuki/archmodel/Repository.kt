@@ -455,6 +455,9 @@ class Repository(
 
     suspend fun getFeed(feedId: Long): Feed? = feedStore.getFeed(feedId)
 
+    /** Feeds not one item has been fetched for yet; see [FeedDao.getFeedsWithNothingFetched]. */
+    fun getFeedsWithNothingFetched(): Flow<List<FeedTitle>> = feedStore.getFeedsWithNothingFetched()
+
     suspend fun getFeed(url: URL): Feed? = feedStore.getFeed(url)
 
     suspend fun saveFeed(feed: Feed): Long = feedStore.saveFeed(feed)

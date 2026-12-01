@@ -30,8 +30,6 @@ private const val TAG_OUTLINE = "outline"
 
 private const val TAG_SETTINGS = "settings"
 
-private const val ATTR_XMLURL = "xmlUrl"
-
 private const val ATTR_TITLE = "title"
 
 private const val ATTR_TEXT = "text"
@@ -63,6 +61,7 @@ class OpmlPullParser(
     private val feeds: MutableList<Feed> = mutableListOf()
     private val settings: MutableMap<String, String> = mutableMapOf()
     private val blockList: MutableSet<String> = mutableSetOf()
+    private val skippedOutlines: MutableList<SkippedOutline> = mutableListOf()
     private val parser: XmlPullParser = Xml.newPullParser()
 
     suspend fun parseInputStreamWithFallback(inputStream: InputStream): Either<OpmlError, Unit> =
@@ -85,13 +84,9 @@ class OpmlPullParser(
                 if (parseResult.isRight()) {
                     parseResult
                 } else {
-                    bytes
-                        .toByteString()
-                        .utf8()
-                        .replace(
-                            "<outline.*?xmlUrl=\"([^\"]+)\".*?/>".toRegex(),
-                            "<outline xmlUrl=\"$1\" type=\"rss\" />",
-                        ).byteInputStream()
+                    // The strict reader refused it: take every feed address out of it into a plain file.
+                    fallbackOpml(bytes.toByteString().utf8())
+                        .byteInputStream()
                         .let {
                             parseInputStream(it)
                         }
@@ -109,6 +104,12 @@ class OpmlPullParser(
             },
         ) {
             withContext(IO) {
+                // A second reading (the fallback) starts clean: what the first got before it
+                // failed is read again there, and must not be saved twice or counted twice.
+                feeds.clear()
+                settings.clear()
+                blockList.clear()
+                skippedOutlines.clear()
                 inputStream.use { inputStream ->
                     parser.setInput(inputStream, null)
                     parser.nextTag()
@@ -122,6 +123,7 @@ class OpmlPullParser(
                     }
 
                     opmlToDb.saveBlocklistPatterns(blockList)
+                    if (skippedOutlines.isNotEmpty()) opmlToDb.skipped(skippedOutlines.toList())
                 }
             }
         }
@@ -220,12 +222,21 @@ class OpmlPullParser(
     ) {
         parser.require(XmlPullParser.START_TAG, null, TAG_OUTLINE)
 
-        val xmlUrl by this
-        when {
-            xmlUrl != null -> readOutlineAsRss(parser, tag = parentOutlineTag)
-            else -> readOutlineAsTag()
+        when (val pick = pickOutlineAddress(outlineAttributes())) {
+            null -> readOutlineAsTag()
+            is OutlinePick.Feed -> readOutlineAsRss(parser, tag = parentOutlineTag, address = pick.address)
+            is OutlinePick.Unusable -> {
+                skippedOutlines += pick.skipped
+                skip()
+            }
         }
     }
+
+    /** The outline's own attributes (none from another namespace), names in small letters, values as written. */
+    private fun outlineAttributes(): Map<String, String> =
+        (0 until parser.attributeCount)
+            .filter { parser.getAttributeNamespace(it).isNullOrEmpty() }
+            .associate { parser.getAttributeName(it).lowercase(java.util.Locale.ROOT) to parser.getAttributeValue(it) }
 
     @Throws(XmlPullParserException::class, IOException::class)
     private fun readOutlineAsTag() {
@@ -254,6 +265,7 @@ class OpmlPullParser(
     private fun readOutlineAsRss(
         parser: XmlPullParser,
         tag: String,
+        address: String,
     ) {
         parser.require(XmlPullParser.START_TAG, null, TAG_OUTLINE)
 
@@ -264,8 +276,7 @@ class OpmlPullParser(
                     ?: "",
             )
         try {
-            val parsedUrlOrUri = parser.getAttributeValue(null, ATTR_XMLURL)
-            val feedUrl = parseUrlLeniently(parsedUrlOrUri)
+            val feedUrl = parseUrlLeniently(address)
             val feed =
                 Feed(
                     // Ensure not both are empty string: title will get replaced on sync
@@ -338,8 +349,9 @@ class OpmlPullParser(
 
             feeds.add(feed)
         } catch (e: MalformedURLException) {
-            // Feed URL is REQUIRED, so don't try to add feeds without valid URLs
+            // Feed URL is REQUIRED, so don't try to add feeds without valid URLs -- but say which.
             logDebug(LOG_TAG, "Bad url on feed [$feedTitle] in OPML", e)
+            skippedOutlines += SkippedOutline(address, OpmlSkipWhy.BAD_ADDRESS)
         }
 
         skip()

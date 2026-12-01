@@ -81,6 +81,7 @@ fun FeedsScreen(
     val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning, viewModel.syncProgress)
     val continueList by viewModel.continueList.collectAsStateWithLifecycle()
     val mainPageShows by viewModel.mainPageShows.collectAsStateWithLifecycle()
+    val nothingFetched by viewModel.nothingFetched.collectAsStateWithLifecycle()
     var continueAll by rememberSaveable { mutableStateOf(false) }
 
     // The place moves while an episode plays, so it is read again each time this page returns.
@@ -129,7 +130,8 @@ fun FeedsScreen(
         if (items.itemCount == 0 && items.loadState.refresh !is LoadState.NotLoading) {
             return@Scaffold
         }
-        if (items.itemCount == 0) {
+        // Under "Podcasts only" a page with no podcast yet can still list feeds with nothing fetched.
+        if (items.itemCount == 0 && nothingFetched.isEmpty()) {
             TextMMD(
                 text =
                     stringResource(
@@ -264,6 +266,41 @@ fun FeedsScreen(
                             },
                     )
                     DottedRule(start = 16.dp)
+                }
+                // "Podcasts only": feeds with nothing fetched yet are not known to be podcasts or
+                // not, so they wait here, named, rather than out of sight. Tapped, the feed's page
+                // says whether it is waiting for its first fetch or why that failed.
+                if (nothingFetched.isNotEmpty()) {
+                    item(key = "nothing-fetched-heading") {
+                        TextMMD(
+                            text = stringResource(R.string.nothing_fetched_heading),
+                            fontWeight = FontWeight.Bold,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
+                        DottedRule(start = 16.dp)
+                    }
+                    items(
+                        count = nothingFetched.size,
+                        key = { index -> "nothing-fetched-${nothingFetched[index].id}" },
+                    ) { index ->
+                        val feed = nothingFetched[index]
+                        TextMMD(
+                            text = feed.displayTitle,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.open(feedId = feed.id, tag = "")
+                                        onOpenFeed()
+                                    }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        )
+                        DottedRule(start = 16.dp)
+                    }
                 }
             }
         }

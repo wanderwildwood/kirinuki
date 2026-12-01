@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.wanderwildwood.kirinuki.db.room.FeedTitle
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +50,19 @@ class FeedsViewModel(
         combine(startedEpisodes, repository.mainPageShows) { list, shows ->
             if (shows.showsPodcasts) list else emptyList()
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Under "Podcasts only", the feeds not one item has been fetched for yet. A feed is a podcast
+     * once an episode with a sound file has arrived, so until its first fetch nothing says which
+     * it is; listed apart, a podcast just imported or added is not lost from the main page.
+     * Everywhere else they are in the list already, with the reading feeds.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val nothingFetched: StateFlow<List<FeedTitle>> =
+        repository.mainPageShows
+            .flatMapLatest { shows ->
+                if (shows == MainPageShows.PODCASTS) repository.getFeedsWithNothingFetched() else flowOf(emptyList())
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Read again each time the page comes to the front: the place moves while an episode plays. */
     fun reloadContinue() {
