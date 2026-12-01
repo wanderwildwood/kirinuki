@@ -83,6 +83,8 @@
   <string name="pull_up_to_date">Up to date</string>
   <string name="pull_not_started">Could not sync just now</string>
   <string name="pull_unreachable">Could not reach the feeds</string>
+  <string name="pull_interrupted">Sync was interrupted. %1$d of %2$d feeds done.</string>
+  <string name="pull_interrupted_early">Sync was interrupted.</string>
   <string name="pull_some_failed">Some feeds could not be fetched</string>
   <string name="pull_one_no_connection">%1$s: could not connect to the server</string>
   <string name="pull_one_server_answered">%1$s: the server answered with error %2$d</string>

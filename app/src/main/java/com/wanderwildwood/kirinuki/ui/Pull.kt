@@ -33,6 +33,8 @@ sealed interface Pulled {
     data object NotStarted : Pulled
     /** Every feed asked for failed. */
     data object Unreachable : Pulled
+    /** Stopped part-way, after [done] of [tried]: not a failure of the feeds it did not reach. */
+    data class Interrupted(val done: Int, val tried: Int) : Pulled
     /** Exactly one feed failed, and the reason is known. */
     data class OneFailed(val failure: SyncFailure) : Pulled
     /** Some did, some did not. */
@@ -42,6 +44,7 @@ sealed interface Pulled {
 /** What a finished sync, which left [outcome] behind (null: nothing did), has to say to the one who pulled. */
 fun pulledAfter(outcome: SyncOutcome?): Pulled = when {
     outcome == null -> Pulled.NotStarted
+    outcome.interrupted -> Pulled.Interrupted(outcome.done, outcome.tried)
     outcome.ok && outcome.failures.size == 1 && outcome.failed == 1 -> Pulled.OneFailed(outcome.failures.single())
     !outcome.ok -> Pulled.Unreachable
     outcome.tried > 0 && outcome.failed >= outcome.tried -> Pulled.Unreachable
@@ -132,6 +135,13 @@ fun pulledWords(pulled: Pulled?): String? = when (pulled) {
     Pulled.UpToDate -> stringResource(R.string.pull_up_to_date)
     Pulled.NotStarted -> stringResource(R.string.pull_not_started)
     Pulled.Unreachable -> stringResource(R.string.pull_unreachable)
+    is Pulled.Interrupted ->
+        if (pulled.tried > 0) {
+            stringResource(R.string.pull_interrupted, pulled.done, pulled.tried)
+        } else {
+            // Stopped before it knew how many feeds there were.
+            stringResource(R.string.pull_interrupted_early)
+        }
     is Pulled.OneFailed -> pulled.failure.let { f ->
         when (f.kind) {
             FailKind.NO_CONNECTION -> stringResource(R.string.pull_one_no_connection, f.title)

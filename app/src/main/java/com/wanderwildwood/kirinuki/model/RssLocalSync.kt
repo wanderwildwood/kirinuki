@@ -33,7 +33,11 @@ import com.wanderwildwood.kirinuki.util.right
 import com.wanderwildwood.kirinuki.util.sloppyLinkToStrictURLNoThrows
 import com.wanderwildwood.kirinuki.util.urlHasNoAuthParams
 import com.wanderwildwood.kirinuki.util.urlHasNoQueryParams
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -126,6 +130,9 @@ class RssLocalSync(
         var needFullTextSync = false
         val tried = java.util.concurrent.atomic.AtomicInteger()
         val failed = java.util.concurrent.atomic.AtomicInteger()
+        // Feeds dealt with so far, got or not: what a sync stopped part-way had done.
+        val done = java.util.concurrent.atomic.AtomicInteger()
+        var interrupted = false
         val failedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
         val failures = java.util.Collections.synchronizedList(mutableListOf<SyncFailure>())
         // Let all new items share download time
@@ -152,6 +159,9 @@ class RssLocalSync(
                         // are not fetched from their sites below. A failure there is one line
                         // on the pull, under the server's name, like a feed that failed.
                         val serverFailure = if (followUp) null else serverSync.syncNow(keepReadPerFeed = maxFeedItemCount)
+                        // Stopped while the server was asked: that is not the server failing.
+                        currentCoroutineContext().ensureActive()
+                        if (serverSync.isOn && !followUp) done.incrementAndGet()
                         if (serverFailure != null) {
                             failed.incrementAndGet()
                             failedTitles.add(serverFailure.title)
@@ -176,6 +186,7 @@ class RssLocalSync(
                                 failedTitles.add(folder.displayTitle)
                                 failures.add(SyncFailure(folder.displayTitle, FailKind.OTHER))
                             }
+                            done.incrementAndGet()
                         }
 
                         logDebug(LOG_TAG, "Syncing ${feedsToFetch.size} feeds")
@@ -205,6 +216,7 @@ class RssLocalSync(
                                                     failedTitles.add(feed.displayTitle)
                                                     failures.add(fetchFailure.copy(title = feed.displayTitle))
                                                 }
+                                                done.incrementAndGet()
                                             }
                                     }
                                 }
@@ -216,15 +228,31 @@ class RssLocalSync(
                         } catch (e: Exception) {
                             Log.e(LOG_TAG, "Error on final apply", e)
                         }
+                        currentCoroutineContext().ensureActive()
 
                         result = true
                     }
+                } catch (e: CancellationException) {
+                    // Stopped part-way -- by the system, or the app going away. The feeds not
+                    // reached were not tried, so they are not failures.
+                    interrupted = true
+                    Log.i(LOG_TAG, "Sync stopped after ${done.get()} of ${tried.get()}")
                 } catch (e: Throwable) {
                     Log.e(LOG_TAG, "Outer error", e)
                 } finally {
                     // A pass that followed another and found nothing left to fetch says nothing,
                     // so it does not cover what that one came to.
-                    if (!(followUp && result && tried.get() == 0)) repository.setSyncOutcome(SyncOutcome(tried = tried.get(), failed = failed.get(), ok = result, failedTitles = failedTitles.toList(), failures = failures.toList()))
+                    if (!(followUp && result && tried.get() == 0)) repository.setSyncOutcome(
+                        SyncOutcome(
+                            tried = tried.get(),
+                            failed = failed.get(),
+                            ok = result,
+                            failedTitles = failedTitles.toList(),
+                            failures = failures.toList(),
+                            done = done.get(),
+                            interrupted = interrupted,
+                        ),
+                    )
                     if (needFullTextSync) {
                         runOnceFullTextSync(
                             di = di,
@@ -253,12 +281,16 @@ class RssLocalSync(
                 syncing = true,
                 lastSync = syncTime,
             )
-            syncFeed(
-                feedId = feed.id,
-                maxFeedItemCount = maxFeedItemCount,
-                forceNetwork = forceNetwork,
-                downloadTime = downloadTime,
-            ).onLeft { feedParserError ->
+            val fetched =
+                syncFeed(
+                    feedId = feed.id,
+                    maxFeedItemCount = maxFeedItemCount,
+                    forceNetwork = forceNetwork,
+                    downloadTime = downloadTime,
+                )
+            // Stopped part-way: the error that left behind is the stop's, not the feed's.
+            currentCoroutineContext().ensureActive()
+            fetched.onLeft { feedParserError ->
                 failure = syncFailureOf(feedParserError)
                 logDebug(
                     LOG_TAG,
@@ -279,14 +311,20 @@ class RssLocalSync(
                 failure = null
                 repository.setBlockStatusForNewInFeed(feedId = feed.id, blockTime = syncTime)
             }
+        } catch (e: CancellationException) {
+            // Not a failure of this feed: the sync was stopped. It goes up so the sync stops here.
+            throw e
         } catch (e: Throwable) {
             Log.e(LOG_TAG, "Failed to sync feed ${feed.id}: ${e.javaClass.simpleName}")
             logDebug(LOG_TAG, "Failed to sync ${feed.displayTitle}: ${feed.url}", e)
         } finally {
-            repository.setCurrentlySyncingOn(
-                feedId = feed.id,
-                syncing = false,
-            )
+            // Also when stopped, or the feed would show as syncing until the next sync.
+            withContext(NonCancellable) {
+                repository.setCurrentlySyncingOn(
+                    feedId = feed.id,
+                    syncing = false,
+                )
+            }
         }
         return failure
     }

@@ -62,6 +62,10 @@ class SyncOutcome(
     val failedTitles: List<String> = emptyList(),
     /** Why each of those was not got, so a line can say more than "could not fetch". */
     val failures: List<SyncFailure> = emptyList(),
+    /** Feeds dealt with, got or not. Short of [tried] only when the sync was stopped part-way. */
+    val done: Int = tried,
+    /** Stopped part-way, by the system or the app going away: the feeds not reached were not tried. */
+    val interrupted: Boolean = false,
 )
 
 /** Why a feed was not got, in the few ways a reader can act on. */

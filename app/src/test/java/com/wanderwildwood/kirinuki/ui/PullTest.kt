@@ -52,4 +52,23 @@ class PullTest {
             ),
         )
     }
+
+    @Test
+    fun aSyncStoppedPartWayIsInterruptedNotUnreachable() {
+        // Stopped after 4 of 30: not ok, nothing failed, and the 26 not reached are not failures.
+        assertEquals(
+            Pulled.Interrupted(done = 4, tried = 30),
+            pulledAfter(SyncOutcome(tried = 30, failed = 0, ok = false, done = 4, interrupted = true)),
+        )
+        // Even when the feeds it did reach all failed, it says it was stopped.
+        assertEquals(
+            Pulled.Interrupted(done = 2, tried = 30),
+            pulledAfter(SyncOutcome(tried = 30, failed = 2, ok = false, done = 2, interrupted = true)),
+        )
+    }
+
+    @Test
+    fun aSyncThatRanThroughHasDoneEveryFeed() {
+        assertEquals(12, SyncOutcome(tried = 12, failed = 1).done)
+    }
 }
