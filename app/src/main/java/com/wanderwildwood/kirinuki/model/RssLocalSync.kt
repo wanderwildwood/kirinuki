@@ -26,6 +26,10 @@ import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
 import com.wanderwildwood.kirinuki.archmodel.SyncProgress
 import com.wanderwildwood.kirinuki.archmodel.mergedOutcome
+import com.wanderwildwood.kirinuki.BuildConfig
+import com.wanderwildwood.kirinuki.archmodel.FeedValidator
+import com.wanderwildwood.kirinuki.archmodel.planFetch
+import com.wanderwildwood.kirinuki.archmodel.processingFingerprint
 import com.wanderwildwood.kirinuki.util.FilePathProvider
 import com.wanderwildwood.kirinuki.util.fetchOgImage
 import com.wanderwildwood.kirinuki.util.flatMap
@@ -83,6 +87,7 @@ class RssLocalSync(
     private val localFolderSync: LocalFolderSync by instance()
     private val serverPodcastTags: com.wanderwildwood.kirinuki.sync.ServerPodcastTags by instance()
     private val feedFailures: com.wanderwildwood.kirinuki.archmodel.FeedFailures by instance()
+    private val feedValidators: com.wanderwildwood.kirinuki.archmodel.FeedValidators by instance()
 
     suspend fun syncFeeds(
         feedId: Long = ID_UNSET,
@@ -309,6 +314,8 @@ class RssLocalSync(
             currentCoroutineContext().ensureActive()
             fetched.onLeft { feedParserError ->
                 failure = syncFailureOf(feedParserError)
+                // A body that could not be read or taken in: the next fetch reads it whole, asking nothing.
+                if (syncFailureOf(feedParserError).kind in BODY_FAILURES) feedValidators.forget(feed.id)
                 // Kept for the feed's own page, after the line above the list has gone.
                 feedFailures.failed(feed.id, syncFailureOf(feedParserError))
                 logDebug(
@@ -335,6 +342,7 @@ class RssLocalSync(
             // Not a failure of this feed: the sync was stopped. It goes up so the sync stops here.
             throw e
         } catch (e: Throwable) {
+            feedValidators.forget(feed.id)
             feedFailures.failed(feed.id, SyncFailure("", FailKind.OTHER))
             Log.e(LOG_TAG, "Failed to sync feed ${feed.id}: ${e.javaClass.simpleName}")
             logDebug(LOG_TAG, "Failed to sync ${feed.displayTitle}: ${feed.url}", e)
@@ -360,14 +368,20 @@ class RssLocalSync(
         url: URL,
         forceNetwork: Boolean,
         maxFeedItemCount: Int,
-    ): Either<FeedParserError, ParsedFeed> =
+    ): Either<FeedParserError, Taken> =
         when (url.protocol) {
-            "gemini" -> fetchGemlog(feedSql, url, maxFeedItemCount)
-            "gopher" -> fetchPhlog(feedSql, url, maxFeedItemCount)
+            "gemini" -> fetchGemlog(feedSql, url, maxFeedItemCount).map { Taken(it, null) }
+            "gopher" -> fetchPhlog(feedSql, url, maxFeedItemCount).map { Taken(it, null) }
             // Opened as a page, not followed as a feed: there is no dated-link convention to read.
             "spartan" -> NoAlternateFeeds(url = url.toString()).left()
-            else -> fetchOverHttp(url, forceNetwork)
+            else -> fetchOverHttp(feedSql, url, forceNetwork, maxFeedItemCount)
         }
+
+    /** A feed fetched: [parsed] to take in, or null when nothing has changed since it last was. [keep] is kept once it has been. */
+    private class Taken(
+        val parsed: ParsedFeed?,
+        val keep: FeedValidator?,
+    )
 
     /**
      * A phlog is a gopher menu whose text-file lines carry dates, read the way a gemlog is.
@@ -407,37 +421,47 @@ class RssLocalSync(
             ""
         }
 
+    /**
+     * Asks the feed's address whether there is anything new since the body last taken in (see
+     * FeedValidators), and reads the body only when there is: a feed that has not changed costs a
+     * short answer, or at most the download, and none of the reading and storing of every article.
+     */
     private suspend fun fetchOverHttp(
+        feedSql: Feed,
         url: URL,
         forceNetwork: Boolean,
-    ): Either<FeedParserError, ParsedFeed> =
-        Either
-            .catching(
-                onCatch = { t -> FetchError(url = url.toString(), throwable = t) },
-            ) {
-                okHttpClient.getResponse(url, forceNetwork = forceNetwork)
-            }.flatMap { response ->
-                response.use {
-                    if (response.isSuccessful) {
-                        response.body?.let { responseBody ->
-                            feedParser.parseFeedResponse(
-                                response.request.url.toUrl(),
-                                responseBody,
-                            )
-                        } ?: NoBody(url = url.toString()).left()
-                    } else {
-                        response.retryAfterSeconds?.let { retryAfterSeconds ->
-                            logDebug(LOG_TAG, "$url, Retry after: $retryAfterSeconds")
-                        }
-                        HttpError(
-                            url = url.toString(),
-                            code = response.code,
-                            retryAfterSeconds = response.retryAfterSeconds,
-                            message = response.message,
-                        ).left()
+        maxFeedItemCount: Int,
+    ): Either<FeedParserError, Taken> {
+        val fingerprint =
+            processingFingerprint(
+                versionCode = BuildConfig.VERSION_CODE,
+                maxItemsPerFeed = maxFeedItemCount,
+                blockRules = feedSql.blockRules,
+                allowRules = feedSql.allowRules,
+                skipDuplicates = feedSql.skipDuplicates,
+                alternateId = feedSql.alternateId,
+                fetchOgImages = feedSql.fetchOgImages,
+                fullTextByDefault = feedSql.fullTextByDefault,
+            )
+        val now = System.currentTimeMillis()
+        val plan = planFetch(feedValidators.get(feedSql.id), url.toString(), fingerprint, now)
+        return okHttpClient
+            .fetchFeedBody(url, forceNetwork = forceNetwork, plan = plan, fingerprint = fingerprint, now = now)
+            .onLeft { error ->
+                if (error is HttpError) {
+                    error.retryAfterSeconds?.let { retryAfterSeconds ->
+                        logDebug(LOG_TAG, "$url, Retry after: $retryAfterSeconds")
                     }
                 }
+            }.flatMap { body ->
+                val taken: Either<FeedParserError, Taken> =
+                    when (body) {
+                        is FeedBody.Unchanged -> Taken(null, body.keep).right()
+                        is FeedBody.Changed -> feedParser.parseFeedBody(body.url, body.bytes).map { Taken(it, body.keep) }
+                    }
+                taken
             }
+    }
 
     /**
      * A gemlog is an ordinary page whose links carry dates. There is no feed document to
@@ -558,7 +582,15 @@ class RssLocalSync(
         return fetchFeed(feedSql, url, forceNetwork, maxFeedItemCount)
             .onLeft {
                 // Nothing was parsed, nothing to do. lastSync time has already been updated
-            }.flatMap { feed ->
+            }.flatMap { taken ->
+                // Nothing new since the body was last taken in: fetched, and nothing to do. Its
+                // articles, their files and the feed stay as they are.
+                val feed =
+                    taken.parsed ?: run {
+                        taken.keep?.let { feedValidators.put(feedSql.id, it) }
+                        logDebug(LOG_TAG, "Unchanged: ${feedSql.displayTitle}")
+                        return@flatMap Unit.right()
+                    }
                 Either.catching(
                     onCatch = { t ->
                         FetchError(url = url.toString(), throwable = t)
@@ -767,6 +799,9 @@ class RssLocalSync(
                     repository.deleteFeedItems(articlesToDelete)
                     repository.deleteStaleRemoteReadMarks()
 
+                    // Only now that every article is in: a sync stopped before this reads the body again.
+                    taken.keep?.let { feedValidators.put(feedSql.id, it) }
+
                     logDebug(LOG_TAG, "Fetched ${feedSql.displayTitle}")
                 }
             }
@@ -846,6 +881,9 @@ class RssLocalSync(
 
     companion object {
         private const val LOG_TAG = "KIRINUKI_RSS_LOCAL_SYNC"
+
+        /** Failures of the body itself, after which nothing kept from an earlier body is trusted. */
+        private val BODY_FAILURES = setOf(FailKind.NOT_A_FEED, FailKind.BROKE_OFF, FailKind.TOO_LARGE, FailKind.OTHER)
     }
 }
 

@@ -279,28 +279,21 @@ class FeedParser(
     fun parseFeedResponse(
         url: URL,
         responseBody: ResponseBody,
-    ): Either<FeedParserError, ParsedFeed> {
-        val primaryType = responseBody.contentType()?.type
-        val subType = responseBody.contentType()?.subtype ?: ""
-        return when {
-            primaryType == null || primaryType == "text" || subType.contains("json") || subType.contains("xml") ->
-                Either.catching(
-                    onCatch = { t ->
-                        RSSParseError(url = url.toString(), throwable = t)
-                    },
-                ) {
-                    parseFeedBytes(url, responseBody.bytesAtMost())
-                        ?: throw NullPointerException("Parsed feed is null")
-                }
+    ): Either<FeedParserError, ParsedFeed> = readFeedBody(url, responseBody).flatMap { parseFeedBody(url, it) }
 
-            else -> return Either.Left(
-                UnsupportedContentType(
-                    url = url.toString(),
-                    mimeType = responseBody.contentType().toString(),
-                ),
-            )
+    /** The feed in [body], a response body already read whole by [readFeedBody]. */
+    fun parseFeedBody(
+        url: URL,
+        body: ByteArray,
+    ): Either<FeedParserError, ParsedFeed> =
+        Either.catching(
+            onCatch = { t ->
+                RSSParseError(url = url.toString(), throwable = t)
+            },
+        ) {
+            parseFeedBytes(url, body)
+                ?: throw NullPointerException("Parsed feed is null")
         }
-    }
 
     /**
      * Takes body as bytes to handle encoding correctly
@@ -380,16 +373,57 @@ private fun GoPerson.asParsedAuthor() =
         avatar = null,
     )
 
+/**
+ * The whole body of a feed's response, as bytes, when its type could be a feed; read up to
+ * [MAX_FEED_BYTES]. A failure while reading is an [RSSParseError] carrying why, as it was when
+ * reading and parsing were one step.
+ */
+internal fun readFeedBody(
+    url: URL,
+    responseBody: ResponseBody,
+): Either<FeedParserError, ByteArray> {
+    val primaryType = responseBody.contentType()?.type
+    val subType = responseBody.contentType()?.subtype ?: ""
+    return when {
+        primaryType == null || primaryType == "text" || subType.contains("json") || subType.contains("xml") ->
+            Either.catching(
+                onCatch = { t ->
+                    RSSParseError(url = url.toString(), throwable = t)
+                },
+            ) {
+                responseBody.bytesAtMost()
+            }
+
+        else -> Either.Left(
+            UnsupportedContentType(
+                url = url.toString(),
+                mimeType = responseBody.contentType().toString(),
+            ),
+        )
+    }
+}
+
+/**
+ * [conditions] are request headers sent as they are (a feed's If-None-Match and If-Modified-Since,
+ * see FeedValidators); OkHttp leaves its own cache out of a request that carries them. [noCache]
+ * leaves the cache out too, so the server is asked with nothing to answer "not modified" to.
+ * Both left at their defaults, the request is the one this always made.
+ */
 suspend fun OkHttpClient.getResponse(
     url: URL,
     forceNetwork: Boolean = false,
+    conditions: List<Pair<String, String>> = emptyList(),
+    noCache: Boolean = false,
 ): Response {
     val request =
         Request
             .Builder()
             .url(url)
+            .apply { conditions.forEach { (name, value) -> header(name, value) } }
             .run {
-                if (forceNetwork) {
+                if (noCache) {
+                    cacheControl(CacheControl.Builder().noCache().build())
+                } else if (forceNetwork) {
                     cacheControl(
                         // Set a low max age to perform a conditional request, but preventing spamming the server
                         CacheControl.Builder().maxAge(1, TimeUnit.MINUTES).build(),
