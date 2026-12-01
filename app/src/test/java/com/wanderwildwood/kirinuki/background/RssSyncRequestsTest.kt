@@ -29,7 +29,10 @@ class RssSyncRequestsTest {
 
         val next = RssSyncRequests.finished()
         // The feed just added is still fetched, after; only if the running pass did not get to it.
-        assertEquals(SyncRequest(feedId = 7L, forceNetwork = true, userInitiated = true, staleBefore = 1_000L), next)
+        assertEquals(
+            SyncRequest(feedId = 7L, forceNetwork = true, userInitiated = true, staleBefore = 1_000L, follows = 1_000L),
+            next,
+        )
         assertFalse(RssSyncRequests.isRunning())
         // Asked once, so it comes back once.
         assertNull(RssSyncRequests.finished())
@@ -47,6 +50,8 @@ class RssSyncRequestsTest {
         assertTrue(next.forceNetwork)
         assertTrue(next.userInitiated)
         assertEquals(5_000L, next.staleBefore)
+        // Its outcome is added to that of the pass it followed.
+        assertEquals(5_000L, next.follows)
     }
 
     @Test

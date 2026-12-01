@@ -98,5 +98,37 @@ enum class FailKind {
     TOO_LARGE,
 }
 
-/** One feed that was not got: its name, why, and the server's code when it answered with one. */
-data class SyncFailure(val title: String, val kind: FailKind, val code: Int = 0)
+/**
+ * One feed that was not got: its name, why, and the server's code when it answered with one.
+ * [feedId] is 0 where there is no one feed behind it (the reading server).
+ */
+data class SyncFailure(val title: String, val kind: FailKind, val code: Int = 0, val feedId: Long = 0L)
+
+/**
+ * One ask for the feeds can take two passes: the one running when it was made, and a follow-up
+ * for the feeds that pass did not fetch. The line says how the whole ask went, so the follow-up's
+ * [later] is added to the [earlier] pass's outcome rather than put in its place. A feed that
+ * failed in the earlier pass stays failed unless the later one tried it again ([laterTried], by
+ * feed id): then only how it went the second time counts.
+ */
+fun mergedOutcome(
+    earlier: SyncOutcome,
+    later: SyncOutcome,
+    laterTried: Set<Long>,
+): SyncOutcome {
+    val (retried, kept) = earlier.failures.partition { it.feedId != 0L && it.feedId in laterTried }
+    val keptTitles = earlier.failedTitles.toMutableList()
+    retried.forEach { keptTitles.remove(it.title) }
+    // A pass stopped part-way tried only the feeds it reached; the follow-up asks for the rest.
+    val earlierTried = if (earlier.interrupted) earlier.done else earlier.tried
+    return SyncOutcome(
+        tried = (earlierTried - retried.size).coerceAtLeast(0) + later.tried,
+        failed = (earlier.failed - retried.size).coerceAtLeast(0) + later.failed,
+        ok = later.ok && (earlier.ok || earlier.interrupted),
+        failedTitles = keptTitles + later.failedTitles,
+        failures = kept + later.failures,
+        done = (earlier.done - retried.size).coerceAtLeast(0) + later.done,
+        interrupted = later.interrupted,
+        at = later.at,
+    )
+}

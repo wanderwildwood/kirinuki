@@ -25,6 +25,7 @@ import com.wanderwildwood.kirinuki.archmodel.FailKind
 import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
 import com.wanderwildwood.kirinuki.archmodel.SyncProgress
+import com.wanderwildwood.kirinuki.archmodel.mergedOutcome
 import com.wanderwildwood.kirinuki.util.FilePathProvider
 import com.wanderwildwood.kirinuki.util.fetchOgImage
 import com.wanderwildwood.kirinuki.util.flatMap
@@ -92,6 +93,8 @@ class RssLocalSync(
         debugReallyForceNetwork: Boolean = false,
         // A pass that follows one that ran: feeds fetched since this time (epoch ms) are left out.
         staleBefore: Long = 0L,
+        // When the pass this one follows began (epoch ms): what this one comes to is added to that.
+        follows: Long = 0L,
     ): Boolean {
         logDebug(LOG_TAG, "${Thread.currentThread().name}: Taking sync mutex")
         return syncMutex.withLock {
@@ -107,6 +110,7 @@ class RssLocalSync(
                         minFeedAgeMinutes = minFeedAgeMinutes,
                         debugReallyForceNetwork = debugReallyForceNetwork,
                         staleBefore = staleBefore,
+                        follows = follows,
                     )
                 } finally {
                     repository.setSyncWorkerRunning(false)
@@ -124,6 +128,7 @@ class RssLocalSync(
         // Used in tests to force network without having to wait
         debugReallyForceNetwork: Boolean = false,
         staleBefore: Long = 0L,
+        follows: Long = 0L,
     ): Boolean {
         // A pass that follows one that ran fetches only what that one did not, and its server
         // sync was done by that one.
@@ -137,6 +142,8 @@ class RssLocalSync(
         var interrupted = false
         val failedTitles = java.util.Collections.synchronizedList(mutableListOf<String>())
         val failures = java.util.Collections.synchronizedList(mutableListOf<SyncFailure>())
+        // The feeds this pass asked for, so a failure an earlier pass left that this one tried again is not kept.
+        val triedIds = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
         // Let all new items share download time
         val downloadTime = Instant.now()
         val time =
@@ -182,12 +189,14 @@ class RssLocalSync(
                         val folders = candidates.filter { it.isLocalFolder }
                         val feedsToFetch = candidates.filterNot { it.isSavedPages || it.isLocalFolder }
                         tried.set(done.get() + feedsToFetch.size + folders.size)
+                        feedsToFetch.forEach { triedIds.add(it.id) }
+                        folders.forEach { triedIds.add(it.id) }
                         repository.setSyncProgress(SyncProgress(done.get(), tried.get()))
                         folders.forEach { folder ->
                             if (!localFolderSync.sync(folder)) {
                                 failed.incrementAndGet()
                                 failedTitles.add(folder.displayTitle)
-                                failures.add(SyncFailure(folder.displayTitle, FailKind.OTHER))
+                                failures.add(SyncFailure(folder.displayTitle, FailKind.OTHER, feedId = folder.id))
                             }
                             repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
                         }
@@ -217,7 +226,7 @@ class RssLocalSync(
                                                 if (fetchFailure != null) {
                                                     failed.incrementAndGet()
                                                     failedTitles.add(feed.displayTitle)
-                                                    failures.add(fetchFailure.copy(title = feed.displayTitle))
+                                                    failures.add(fetchFailure.copy(title = feed.displayTitle, feedId = feed.id))
                                                 }
                                                 repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
                                             }
@@ -244,9 +253,7 @@ class RssLocalSync(
                     Log.e(LOG_TAG, "Outer error", e)
                 } finally {
                     repository.setSyncProgress(null)
-                    // A pass that followed another and found nothing left to fetch says nothing,
-                    // so it does not cover what that one came to.
-                    if (!(followUp && result && tried.get() == 0)) repository.setSyncOutcome(
+                    val own =
                         SyncOutcome(
                             tried = tried.get(),
                             failed = failed.get(),
@@ -255,8 +262,14 @@ class RssLocalSync(
                             failures = failures.toList(),
                             done = done.get(),
                             interrupted = interrupted,
-                        ),
-                    )
+                        )
+                    outcomeToShow(
+                        own = own,
+                        earlier = repository.syncOutcome.value,
+                        follows = follows,
+                        triedIds = triedIds.toSet(),
+                        followUp = followUp,
+                    )?.let { repository.setSyncOutcome(it) }
                     if (needFullTextSync) {
                         runOnceFullTextSync(
                             di = di,
@@ -859,6 +872,31 @@ internal fun storedEntryText(
 
 private val ParsedArticle.alternateId: String
     get() = "$id|${content_text.hashCode()}|${title.hashCode()}"
+
+/**
+ * What the line is to say after a pass that came to [own], when the last outcome was [earlier];
+ * null to leave the line as it is.
+ *
+ * A pass that follows another ([follows] is when that one began, and [earlier] is its outcome)
+ * is the rest of the same ask: the two add up, so a failure the first pass found is still named
+ * after the second fetched a feed added meanwhile. A pass that had nothing due to fetch leaves
+ * the last sync's failures standing rather than putting "Up to date" over them, since it did not
+ * try those feeds again. A follow-up that had nothing to fetch and nothing to add to says nothing.
+ */
+internal fun outcomeToShow(
+    own: SyncOutcome,
+    earlier: SyncOutcome?,
+    follows: Long,
+    triedIds: Set<Long>,
+    followUp: Boolean,
+): SyncOutcome? =
+    when {
+        follows > 0L && earlier != null && earlier.at >= follows -> mergedOutcome(earlier, own, triedIds)
+        own.ok && own.tried == 0 && earlier != null && earlier.ok && !earlier.interrupted && earlier.failed > 0 ->
+            mergedOutcome(earlier, own, triedIds)
+        followUp && own.ok && own.tried == 0 -> null
+        else -> own
+    }
 
 internal val Response.retryAfterSeconds: Long?
     get() =

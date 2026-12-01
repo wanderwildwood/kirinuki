@@ -28,6 +28,9 @@ const val ARG_FORCE_NETWORK = "force_network"
 /** Feeds fetched since this time (epoch ms) are left out; 0 leaves none out. */
 const val ARG_STALE_BEFORE = "stale_before"
 
+/** When the pass this one follows began (epoch ms), so its outcome adds to that one's; 0 for none. */
+const val ARG_FOLLOWS = "follows"
+
 /** Whether the reader asked for this sync, so a pass merged into it keeps that. */
 const val ARG_USER_INITIATED = "user_initiated"
 
@@ -51,6 +54,7 @@ class RssSyncJob(
             val forceNetwork = params.extras.getBoolean(ARG_FORCE_NETWORK, false)
             val minFeedAgeMinutes = params.extras.getInt(MIN_FEED_AGE_MINUTES, 5)
             val staleBefore = params.extras.getLong(ARG_STALE_BEFORE, 0L)
+            val follows = params.extras.getLong(ARG_FOLLOWS, 0L)
 
             rssLocalSync.syncFeeds(
                 feedId = feedId,
@@ -58,6 +62,7 @@ class RssSyncJob(
                 forceNetwork = forceNetwork,
                 minFeedAgeMinutes = minFeedAgeMinutes,
                 staleBefore = staleBefore,
+                follows = follows,
             )
         } catch (e: Exception) {
             Log.e("KirinukiFeedSyncer", "Failure during sync", e)
@@ -124,6 +129,7 @@ internal fun syncRequestOf(extras: PersistableBundle): SyncRequest =
         forceNetwork = extras.getBoolean(ARG_FORCE_NETWORK, false),
         userInitiated = extras.getBoolean(ARG_USER_INITIATED, false),
         staleBefore = extras.getLong(ARG_STALE_BEFORE, 0L),
+        follows = extras.getLong(ARG_FOLLOWS, 0L),
     )
 
 private fun scheduleRssSync(
@@ -151,6 +157,7 @@ private fun scheduleRssSync(
                     putBoolean(ARG_FORCE_NETWORK, request.forceNetwork)
                     putBoolean(ARG_USER_INITIATED, request.userInitiated)
                     putLong(ARG_STALE_BEFORE, request.staleBefore)
+                    putLong(ARG_FOLLOWS, request.follows)
                 },
             )
 

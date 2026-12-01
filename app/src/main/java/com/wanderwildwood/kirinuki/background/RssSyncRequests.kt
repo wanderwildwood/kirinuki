@@ -5,7 +5,9 @@ import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 /**
  * One ask for the feeds to be fetched: all of them ([feedId] unset, [feedTag] empty), one feed,
  * or one tag. [staleBefore] (epoch ms, 0 for none) leaves out every feed fetched since then:
- * a pass that follows a running one fetches only what that one did not.
+ * a pass that follows a running one fetches only what that one did not. [follows] (epoch ms, 0 for
+ * none) is when the pass this one follows began: its outcome is added to that pass's, so the line
+ * says how the whole ask went.
  */
 data class SyncRequest(
     val feedId: Long = ID_UNSET,
@@ -13,6 +15,7 @@ data class SyncRequest(
     val forceNetwork: Boolean = false,
     val userInitiated: Boolean = false,
     val staleBefore: Long = 0L,
+    val follows: Long = 0L,
 ) {
     val isAllFeeds: Boolean get() = feedId == ID_UNSET && feedTag.isEmpty()
 
@@ -41,6 +44,7 @@ fun mergedRequest(
             } else {
                 0L
             },
+        follows = maxOf(earlier.follows, later.follows),
     )
 }
 
@@ -97,6 +101,7 @@ object RssSyncRequests {
     ): SyncRequest =
         wanted.copy(
             staleBefore = if (wanted.staleBefore > 0L) minOf(wanted.staleBefore, since) else since,
+            follows = since,
         )
 
     /** For tests: back to nothing running and nothing asked. */
