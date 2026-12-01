@@ -146,4 +146,56 @@ class PullTest {
         runCurrent()
         assertEquals(Pulled.Interrupted(1, 4), state.pulled)
     }
+
+    @Test
+    fun aSyncNobodyPulledForCountsAndSaysHowItEnded() = runTest {
+        val outcome = MutableStateFlow<SyncOutcome?>(null)
+        val running = MutableStateFlow(false)
+        val progress = MutableStateFlow<SyncProgress?>(null)
+        val state = PullState(backgroundScope, {}, outcome, running, progress)
+
+        // An import starts a sync: the line counts it without anybody pulling.
+        running.value = true
+        progress.value = SyncProgress(0, 12)
+        state.syncBegan()
+        runCurrent()
+        assertEquals(Pulled.Syncing(0, 12), state.pulled)
+
+        progress.value = SyncProgress(7, 12)
+        advanceTimeBy(PULL_PROGRESS_EVERY_MS)
+        runCurrent()
+        assertEquals(Pulled.Syncing(7, 12), state.pulled)
+
+        val failure = SyncFailure("Alpha Notes", FailKind.NOT_A_FEED)
+        outcome.value = SyncOutcome(tried = 12, failed = 1, failedTitles = listOf(failure.title), failures = listOf(failure))
+        progress.value = null
+        running.value = false
+        runCurrent()
+        assertEquals(Pulled.OneFailed(failure), state.pulled)
+
+        // A follow-up that finds nothing left to fetch, and leaves nothing: the line goes back to what it said.
+        running.value = true
+        state.syncBegan()
+        runCurrent()
+        assertEquals(Pulled.Syncing(), state.pulled)
+        running.value = false
+        runCurrent()
+        assertEquals(Pulled.OneFailed(failure), state.pulled)
+    }
+
+    @Test
+    fun aPullWhileAnotherSyncIsCountedAsksAgainAndKeepsCounting() = runTest {
+        val outcome = MutableStateFlow<SyncOutcome?>(null)
+        val running = MutableStateFlow(true)
+        val progress = MutableStateFlow<SyncProgress?>(SyncProgress(3, 40))
+        var asked = 0
+        val state = PullState(backgroundScope, { asked++ }, outcome, running, progress)
+
+        state.syncBegan()
+        runCurrent()
+        state.pull()
+        runCurrent()
+        assertEquals(1, asked)
+        assertEquals(Pulled.Syncing(3, 40), state.pulled)
+    }
 }

@@ -31,6 +31,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * What the line above a list says once a swipe down at its top has fetched the feeds again:
  * "Syncing… 3 of 30" while it runs, then "Up to date" or what went wrong, until the next press.
+ * A sync nobody pulled for -- an import, a feed added, the schedule -- reads the same way.
  */
 sealed interface Pulled {
     /** Under way: [done] of [total] feeds dealt with, when that is known yet ([total] above 0). */
@@ -93,6 +94,9 @@ class PullState internal constructor(
     private var job: Job? = null
     private var reported: Job? = null
 
+    /** Whether [job] is following a sync somebody else started, rather than a pull. */
+    private var watching = false
+
     /**
      * A sync that nobody pulled for -- the refresh button, a feed just added, the schedule --
      * says how it went the same way, once it has finished. Each outcome is said once:
@@ -106,13 +110,16 @@ class PullState internal constructor(
     /** Runs the same sync as the refresh button, and reports it. A second pull meanwhile is the same pull. */
     fun pull() {
         if (job?.isActive == true) {
+            // A sync nobody pulled for is running and the line is counting it: this ask waits for
+            // it and then fetches what it did not, and the line goes on to say how both went.
             // Not begun yet: asked again, in case what held it back has passed. The same pull still.
-            if (pulled == Pulled.NotStarted) refresh()
+            if (watching || pulled == Pulled.NotStarted) refresh()
             return
         }
         reported?.cancel()
         pullAskedAt = System.currentTimeMillis()
         val before = outcome.value
+        watching = false
         job = scope.launch {
             pulled = Pulled.Syncing()
             pulledAt = null
@@ -121,7 +128,38 @@ class PullState internal constructor(
                 combine(running, outcome) { r, o -> r || o !== before }.first { it }
             }
             if (started == null) pulled = Pulled.NotStarted
-            show(untilEnded { it !== before })
+            untilEnded { it !== before }?.let { show(it) }
+        }
+    }
+
+    /**
+     * A sync has begun that this line is not following yet: one nobody pulled for here (an
+     * import, a feed added, the schedule, a pull on another page), or the pass that follows one.
+     * The line counts it and then says how it ended, as it does for a pull. The count still moves
+     * at most every [PULL_PROGRESS_EVERY_MS].
+     */
+    internal fun syncBegan() {
+        if (job?.isActive == true) return
+        val before = outcome.value
+        val shown = pulled
+        reported?.cancel()
+        watching = true
+        job = scope.launch {
+            pulled = progress.value?.takeIf { it.total > 0 }?.let { Pulled.Syncing(it.done, it.total) } ?: Pulled.Syncing()
+            pulledAt = null
+            val ended = untilEnded(orWhenStopped = true) { it !== before }
+            val latest = outcome.value
+            when {
+                ended != null -> show(ended)
+                // It ended before this saw it begin: what it left is still to be said.
+                latest != null && latest !== lastReported -> show(latest)
+                // It ended with nothing to add (a follow-up with nothing left to fetch): the line as it was.
+                shown != null && lastReported != null -> show(lastReported!!)
+                else -> {
+                    pulled = null
+                    pulledAt = null
+                }
+            }
         }
     }
 
@@ -138,7 +176,7 @@ class PullState internal constructor(
                     System.currentTimeMillis() - pullAskedAt > PULL_START_MS -> Pulled.NotStarted
                     else -> Pulled.Syncing()
                 }
-            show(untilEnded { it !== lastReported })
+            untilEnded { it !== lastReported }?.let { show(it) }
         }
     }
 
@@ -146,8 +184,12 @@ class PullState internal constructor(
      * Keeps the line's count up to date until a sync leaves an outcome that [isNew] says is the
      * one waited for. The count changes at most once every [PULL_PROGRESS_EVERY_MS]: the flow
      * keeps only its latest value while this waits, so a fast run of feeds is one redraw.
+     * [orWhenStopped]: also stop, with null, when no sync is running any more and none left one.
      */
-    private suspend fun untilEnded(isNew: (SyncOutcome) -> Boolean): SyncOutcome =
+    private suspend fun untilEnded(
+        orWhenStopped: Boolean = false,
+        isNew: (SyncOutcome) -> Boolean,
+    ): SyncOutcome? =
         coroutineScope {
             val counting =
                 launch {
@@ -158,7 +200,15 @@ class PullState internal constructor(
                         }
                     }
                 }
-            val done = outcome.filterNotNull().first { isNew(it) }
+            val done =
+                if (orWhenStopped) {
+                    combine(running, outcome) { r, o -> r to o }
+                        .first { (r, o) -> (o != null && isNew(o)) || !r }
+                        .second
+                        ?.takeIf { isNew(it) }
+                } else {
+                    outcome.filterNotNull().first { isNew(it) }
+                }
             counting.cancel()
             done
         }
@@ -195,7 +245,11 @@ fun rememberPull(
     val latest = rememberUpdatedState(refresh)
     val state = remember { PullState(scope, { latest.value() }, outcome, running, progress) }
     val done by outcome.collectAsState()
-    LaunchedEffect(Unit) { state.resume() }
+    LaunchedEffect(Unit) {
+        state.resume()
+        // Whoever started it, a sync running is counted on this line and then said how it went.
+        running.collect { if (it) state.syncBegan() }
+    }
     LaunchedEffect(done) { state.finished(done) }
     return state
 }
