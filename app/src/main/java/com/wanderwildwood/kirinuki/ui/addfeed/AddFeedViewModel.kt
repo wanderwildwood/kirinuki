@@ -20,6 +20,7 @@ import com.wanderwildwood.kirinuki.net.isSmolnetUrl
 import com.wanderwildwood.kirinuki.net.isWebUrl
 import com.wanderwildwood.kirinuki.net.parseUrlLeniently
 import com.wanderwildwood.kirinuki.podcast.LocalFolderSync
+import com.wanderwildwood.kirinuki.podcast.DirectoryBusyException
 import com.wanderwildwood.kirinuki.podcast.PodcastSearch
 import com.wanderwildwood.kirinuki.podcast.keepFolderPermission
 import com.wanderwildwood.kirinuki.podcast.localFolderTree
@@ -55,9 +56,13 @@ class AddFeedViewModel(
         viewModelScope.launch {
             _podcastSearch.value =
                 try {
-                    PodcastSearchState.Found(words, PodcastSearch(okHttpClient).search(words))
+                    val answer = PodcastSearch(okHttpClient).search(words)
+                    PodcastSearchState.Found(words, answer.shows, capped = answer.capped)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: DirectoryBusyException) {
+                    Log.w("KIRINUKI_SEARCH", "Podcast directory answered ${e.code}")
+                    PodcastSearchState.Busy(words)
                 } catch (e: Exception) {
                     Log.w("KIRINUKI_SEARCH", "Podcast search failed", e)
                     PodcastSearchState.Failed(words)

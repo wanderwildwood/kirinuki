@@ -653,7 +653,9 @@
   <string name="find_podcast_where">The name you type is sent to Apple\'s podcast directory when you press Search, and nothing else. Tap a show to subscribe to it.</string>
   <string name="find_podcast_searching">Searching…</string>
   <string name="find_podcast_failed">The search could not be reached. Check the connection and try again.</string>
-  <string name="find_podcast_none">No podcast found for “%1$s”.</string>
+  <string name="find_podcast_none">No podcast found for “%1$s”. Try the show\'s full name, or put its feed address into Add feed.</string>
+  <string name="find_podcast_busy">The podcast directory is not answering just now. Try again in a minute.</string>
+  <string name="find_podcast_capped">Showing the first %1$d. Add a word to narrow it.</string>
   <string name="add_audio_folder">Audio files on this phone</string>
   <string name="add_audio_folder_detail">Choose a folder. Its sound files become one podcast under Podcasts, and a refresh picks up files added or taken away.</string>
   <string name="qr_not_address">That code does not hold a web or capsule address.</string>

@@ -29,6 +29,7 @@ import com.mudita.mmd.components.text_field.TextFieldMMD
 import com.mudita.mmd.components.top_app_bar.TopAppBarMMD
 import com.wanderwildwood.kirinuki.R
 import com.wanderwildwood.kirinuki.podcast.FoundPodcast
+import com.wanderwildwood.kirinuki.podcast.PodcastSearch
 import com.wanderwildwood.kirinuki.ui.PagedColumn
 import com.wanderwildwood.kirinuki.ui.compose.components.BarIcon
 import com.wanderwildwood.kirinuki.ui.compose.components.DottedRule
@@ -41,9 +42,13 @@ sealed interface PodcastSearchState {
 
     data class Searching(val term: String) : PodcastSearchState
 
-    data class Found(val term: String, val shows: List<FoundPodcast>) : PodcastSearchState
+    /** [capped]: the directory stopped at the most it gives, so there may be more. */
+    data class Found(val term: String, val shows: List<FoundPodcast>, val capped: Boolean = false) : PodcastSearchState
 
     data class Failed(val term: String) : PodcastSearchState
+
+    /** The directory answered 403, 429 or 5xx: it is holding back, not the connection failing. */
+    data class Busy(val term: String) : PodcastSearchState
 }
 
 /**
@@ -110,8 +115,13 @@ fun PodcastSearchScreen(
                         PodcastSearchState.Idle -> stringResource(R.string.find_podcast_where)
                         is PodcastSearchState.Searching -> stringResource(R.string.find_podcast_searching)
                         is PodcastSearchState.Failed -> stringResource(R.string.find_podcast_failed)
+                        is PodcastSearchState.Busy -> stringResource(R.string.find_podcast_busy)
                         is PodcastSearchState.Found ->
-                            if (state.shows.isEmpty()) stringResource(R.string.find_podcast_none, state.term) else null
+                            when {
+                                state.shows.isEmpty() -> stringResource(R.string.find_podcast_none, state.term)
+                                state.capped -> stringResource(R.string.find_podcast_capped, PodcastSearch.RESULTS)
+                                else -> null
+                            }
                     }
                 if (line != null) {
                     TextMMD(text = line, style = MaterialTheme.typography.bodySmall)

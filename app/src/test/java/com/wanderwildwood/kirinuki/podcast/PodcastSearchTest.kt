@@ -63,4 +63,36 @@ class PodcastSearchTest {
     fun nothingFoundIsAnEmptyList() {
         assertTrue(parsePodcastSearch("""{"resultCount":0,"results":[]}""").isEmpty())
     }
+
+    @Test
+    fun anAnswerAtTheLimitSaysThereMayBeMore() {
+        val results =
+            (1..PodcastSearch.RESULTS).joinToString(",") { i ->
+                // Every tenth has no feed: still counted, since the directory sent it.
+                if (i % 10 == 0) {
+                    """{"collectionName":"Only on Apple $i"}"""
+                } else {
+                    """{"collectionName":"Walk $i","artistName":"Ada Whitlock","feedUrl":"https://example.org/walk$i.xml"}"""
+                }
+            }
+        val answer = parsePodcastSearchAnswer("""{"resultCount":${PodcastSearch.RESULTS},"results":[$results]}""")
+        assertTrue(answer.capped)
+        assertEquals(45, answer.shows.size)
+    }
+
+    @Test
+    fun anAnswerUnderTheLimitIsAllThereIs() {
+        val answer = parsePodcastSearchAnswer("""{"resultCount":1,"results":[{"collectionName":"Lanterns","feedUrl":"https://example.org/l.xml"}]}""")
+        assertEquals(false, answer.capped)
+        assertEquals(1, answer.shows.size)
+    }
+
+    @Test
+    fun aRefusalOrAServerFaultIsTheDirectoryNotTheConnection() {
+        assertTrue(isDirectoryBusy(403))
+        assertTrue(isDirectoryBusy(429))
+        assertTrue(isDirectoryBusy(503))
+        assertEquals(false, isDirectoryBusy(404))
+        assertEquals(false, isDirectoryBusy(200))
+    }
 }
