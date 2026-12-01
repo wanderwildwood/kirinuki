@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.time.Instant
 import org.kodein.di.DI
@@ -28,6 +29,7 @@ class ArticleListViewModel(
     private val localFolderSync: LocalFolderSync by instance()
     private val app: Application by instance()
     private val filePathProvider: FilePathProvider by instance()
+    private val feedFailures: com.wanderwildwood.kirinuki.archmodel.FeedFailures by instance()
 
     val items: Flow<PagingData<FeedListItem>> =
         repository.getCurrentFeedListItems().cachedIn(viewModelScope)
@@ -51,6 +53,12 @@ class ArticleListViewModel(
     val syncProgress = repository.syncProgress
 
     val currentFeedAndTag: StateFlow<Pair<Long, String>> = repository.currentFeedAndTag
+
+    /** Why the open feed's last fetch failed, until it is next fetched; null on a list that is not one feed. */
+    val feedFailure: Flow<com.wanderwildwood.kirinuki.archmodel.FeedFailure?> =
+        combine(repository.currentFeedAndTag, feedFailures.all) { (feedId, _), all ->
+            if (feedId > 0) all[feedId] else null
+        }
 
     fun open(itemId: Long) = repository.setCurrentArticle(itemId)
 

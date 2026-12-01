@@ -81,6 +81,7 @@ class RssLocalSync(
     private val serverSync: com.wanderwildwood.kirinuki.sync.ServerSync by instance()
     private val localFolderSync: LocalFolderSync by instance()
     private val serverPodcastTags: com.wanderwildwood.kirinuki.sync.ServerPodcastTags by instance()
+    private val feedFailures: com.wanderwildwood.kirinuki.archmodel.FeedFailures by instance()
 
     suspend fun syncFeeds(
         feedId: Long = ID_UNSET,
@@ -295,6 +296,8 @@ class RssLocalSync(
             currentCoroutineContext().ensureActive()
             fetched.onLeft { feedParserError ->
                 failure = syncFailureOf(feedParserError)
+                // Kept for the feed's own page, after the line above the list has gone.
+                feedFailures.failed(feed.id, syncFailureOf(feedParserError))
                 logDebug(
                     LOG_TAG,
                     "Failed to sync ${feed.displayTitle}: ${feed.url} because:\n${feedParserError.description}",
@@ -312,12 +315,14 @@ class RssLocalSync(
                 }
             }.onRight {
                 failure = null
+                feedFailures.fetched(feed.id)
                 repository.setBlockStatusForNewInFeed(feedId = feed.id, blockTime = syncTime)
             }
         } catch (e: CancellationException) {
             // Not a failure of this feed: the sync was stopped. It goes up so the sync stops here.
             throw e
         } catch (e: Throwable) {
+            feedFailures.failed(feed.id, SyncFailure("", FailKind.OTHER))
             Log.e(LOG_TAG, "Failed to sync feed ${feed.id}: ${e.javaClass.simpleName}")
             logDebug(LOG_TAG, "Failed to sync ${feed.displayTitle}: ${feed.url}", e)
         } finally {

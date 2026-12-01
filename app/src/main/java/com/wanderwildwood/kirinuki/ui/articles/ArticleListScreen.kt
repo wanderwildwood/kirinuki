@@ -30,6 +30,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.collectAsLazyPagingItems
 import com.wanderwildwood.kirinuki.ui.compose.components.DottedRule
 import com.wanderwildwood.kirinuki.ui.PagedColumn
+import com.wanderwildwood.kirinuki.ui.feedFailureWords
 import com.wanderwildwood.kirinuki.ui.pulledWords
 import com.wanderwildwood.kirinuki.ui.rememberPull
 import com.mudita.mmd.components.text.TextMMD
@@ -61,6 +62,7 @@ fun ArticleListScreen(
     val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning, viewModel.syncProgress)
     val isPodcastList by viewModel.isPodcastList.collectAsStateWithLifecycle(initialValue = false)
     val unplayedOnly by viewModel.unplayedOnly.collectAsStateWithLifecycle()
+    val feedFailure by viewModel.feedFailure.collectAsStateWithLifecycle(initialValue = null)
 
     // Which rows are on the phone: asked again when the list changes and when the screen comes back,
     // since a download finishes or is removed while another screen is up.
@@ -132,20 +134,32 @@ fun ArticleListScreen(
         if (items.itemCount == 0 && items.loadState.refresh !is LoadState.NotLoading) {
             return@Scaffold
         }
+        // The line above the list: how the sync just asked for went, and when there is none,
+        // why this feed's last fetch failed -- which is also why a feed can stand empty.
+        val statusLine = pulledWords(pull.pulled, pull.pulledAt) ?: feedFailure?.let { feedFailureWords(it) }
         if (items.itemCount == 0) {
-            TextMMD(
-                text = stringResource(if (isPodcastList && unplayedOnly) R.string.nothing_unplayed else R.string.nothing_here),
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(24.dp),
-            )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(24.dp),
+            ) {
+                TextMMD(
+                    text = stringResource(if (isPodcastList && unplayedOnly) R.string.nothing_unplayed else R.string.nothing_here),
+                )
+                statusLine?.let { line ->
+                    TextMMD(
+                        text = line,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
             return@Scaffold
         }
 
         Column(Modifier.fillMaxSize().padding(padding)) {
-                    pulledWords(pull.pulled, pull.pulledAt)?.let { line ->
+                    statusLine?.let { line ->
                         TextMMD(
                             text = line,
                             style = MaterialTheme.typography.labelSmall,

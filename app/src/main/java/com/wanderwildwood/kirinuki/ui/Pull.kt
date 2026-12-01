@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.wanderwildwood.kirinuki.R
 import com.wanderwildwood.kirinuki.archmodel.FailKind
+import com.wanderwildwood.kirinuki.archmodel.FeedFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
 import com.wanderwildwood.kirinuki.archmodel.SyncProgress
@@ -43,8 +44,8 @@ sealed interface Pulled {
     data class Interrupted(val done: Int, val tried: Int) : Pulled
     /** Exactly one feed failed, and the reason is known. */
     data class OneFailed(val failure: SyncFailure) : Pulled
-    /** Some did, some did not. */
-    data class SomeFailed(val titles: List<String>) : Pulled
+    /** Some did, some did not; [failures] says why, where it is known. */
+    data class SomeFailed(val titles: List<String>, val failures: List<SyncFailure> = emptyList()) : Pulled
 }
 
 /** What a finished sync, which left [outcome] behind (null: nothing did), has to say to the one who pulled. */
@@ -54,7 +55,7 @@ fun pulledAfter(outcome: SyncOutcome?): Pulled = when {
     outcome.ok && outcome.failures.size == 1 && outcome.failed == 1 -> Pulled.OneFailed(outcome.failures.single())
     !outcome.ok -> Pulled.Unreachable
     outcome.tried > 0 && outcome.failed >= outcome.tried -> Pulled.Unreachable
-    outcome.failed > 0 -> Pulled.SomeFailed(outcome.failedTitles)
+    outcome.failed > 0 -> Pulled.SomeFailed(outcome.failedTitles, outcome.failures)
     else -> Pulled.UpToDate
 }
 
@@ -235,15 +236,60 @@ private fun pulledWordsNow(pulled: Pulled?): String? = when (pulled) {
             FailKind.SIGN_IN_REFUSED -> stringResource(R.string.pull_one_sign_in_refused, f.title)
             FailKind.OTHER -> stringResource(R.string.pull_failed_named, f.title)
             FailKind.NOT_HOME_NETWORK -> stringResource(R.string.pull_one_not_home_network, f.title)
+            FailKind.TIMED_OUT -> stringResource(R.string.pull_one_timed_out, f.title)
+            FailKind.BROKE_OFF -> stringResource(R.string.pull_one_broke_off, f.title)
+            FailKind.TOO_LARGE -> stringResource(R.string.pull_one_too_large, f.title)
         }
     }
     is Pulled.SomeFailed -> {
-        val shown = pulled.titles.take(PULLED_NAMES_SHOWN)
+        // Each name with why, where that is known: "Alpha (timed out), Beta (server answered 404)".
+        val shown =
+            pulled.titles.take(PULLED_NAMES_SHOWN).map { title ->
+                val why = pulled.failures.firstOrNull { it.title == title }?.let { failReason(it.kind, it.code) }
+                if (why == null) title else stringResource(R.string.pull_named_reason, title, why)
+            }
         val more = pulled.titles.size - shown.size
         when {
             shown.isEmpty() -> stringResource(R.string.pull_some_failed)
             more > 0 -> stringResource(R.string.pull_failed_named_more, shown.joinToString(", "), more)
             else -> stringResource(R.string.pull_failed_named, shown.joinToString(", "))
         }
+    }
+}
+
+/** Why a feed was not got, in a few words to follow its name; null where there is nothing more to say than that it failed. */
+@Composable
+fun failReason(
+    kind: FailKind,
+    code: Int,
+): String? =
+    when (kind) {
+        FailKind.NO_CONNECTION -> stringResource(R.string.reason_no_connection)
+        FailKind.TIMED_OUT -> stringResource(R.string.reason_timed_out)
+        FailKind.SERVER_ANSWERED -> stringResource(R.string.reason_server_answered, code)
+        FailKind.BROKE_OFF -> stringResource(R.string.reason_broke_off)
+        FailKind.NOT_A_FEED -> stringResource(R.string.reason_not_a_feed)
+        FailKind.TOO_LARGE -> stringResource(R.string.reason_too_large)
+        FailKind.SIGN_IN_REFUSED -> stringResource(R.string.reason_sign_in_refused)
+        FailKind.NOT_HOME_NETWORK -> stringResource(R.string.reason_not_home_network)
+        FailKind.OTHER -> null
+    }
+
+/** Why [failure]'s feed was last not got, and when: for the feed's own page. */
+@Composable
+fun feedFailureWords(failure: FeedFailure): String {
+    val whenText =
+        android.text.format.DateUtils.formatDateTime(
+            LocalContext.current,
+            failure.at,
+            android.text.format.DateUtils.FORMAT_SHOW_DATE or
+                android.text.format.DateUtils.FORMAT_SHOW_TIME or
+                android.text.format.DateUtils.FORMAT_ABBREV_MONTH,
+        )
+    val why = failReason(failure.kind, failure.code)
+    return if (why == null) {
+        stringResource(R.string.feed_last_failed_plain, whenText)
+    } else {
+        stringResource(R.string.feed_last_failed, why, whenText)
     }
 }

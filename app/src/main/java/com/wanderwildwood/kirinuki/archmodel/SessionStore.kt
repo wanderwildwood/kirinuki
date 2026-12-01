@@ -83,7 +83,20 @@ class SyncOutcome(
 )
 
 /** Why a feed was not got, in the few ways a reader can act on. */
-enum class FailKind { NO_CONNECTION, SERVER_ANSWERED, NOT_A_FEED, SIGN_IN_REFUSED, OTHER, NOT_HOME_NETWORK }
+enum class FailKind {
+    NO_CONNECTION,
+    SERVER_ANSWERED,
+    NOT_A_FEED,
+    SIGN_IN_REFUSED,
+    OTHER,
+    NOT_HOME_NETWORK,
+    /** The server was reached and then went quiet for longer than the app waits. */
+    TIMED_OUT,
+    /** The download began and stopped before the end: the connection dropped or was reset. */
+    BROKE_OFF,
+    /** More than the most the app reads for one feed. */
+    TOO_LARGE,
+}
 
 /** One feed that was not got: its name, why, and the server's code when it answered with one. */
 data class SyncFailure(val title: String, val kind: FailKind, val code: Int = 0)

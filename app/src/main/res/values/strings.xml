@@ -95,6 +95,22 @@
   <string name="pull_one_sign_in_refused">%1$s: the login was refused. See Settings, Sync with a feed server.</string>
   <string name="pull_failed_named">Could not fetch: %1$s</string>
   <string name="pull_failed_named_more">Could not fetch: %1$s and %2$d more</string>
+  <string name="pull_one_timed_out">%1$s: the server took too long to answer</string>
+  <string name="pull_one_broke_off">%1$s: the download broke off before the end</string>
+  <string name="pull_one_too_large">%1$s: the feed is too large to read</string>
+  <!-- A failed feed's name and, in brackets, why: "Walks (timed out)" -->
+  <string name="pull_named_reason">%1$s (%2$s)</string>
+  <string name="reason_no_connection">could not connect</string>
+  <string name="reason_timed_out">timed out</string>
+  <string name="reason_server_answered">server answered %1$d</string>
+  <string name="reason_broke_off">download broke off</string>
+  <string name="reason_not_a_feed">not a feed</string>
+  <string name="reason_too_large">too large</string>
+  <string name="reason_sign_in_refused">login refused</string>
+  <string name="reason_not_home_network">not on home network</string>
+  <!-- On a feed's own page, when its last fetch failed: the reason above, then when -->
+  <string name="feed_last_failed">Last fetch failed: %1$s (%2$s)</string>
+  <string name="feed_last_failed_plain">Last fetch failed (%1$s)</string>
   <string name="only_on_wifi">Fetch feeds only on Wi-Fi</string>
   <string name="show_thumbnails">Show thumbnails</string>
   <string name="use_detect_language">Detect language</string>

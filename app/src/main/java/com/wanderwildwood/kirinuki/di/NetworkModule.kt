@@ -27,6 +27,8 @@ val networkModule =
         bind<FeedParser>() with provider { FeedParser(di) }
         // These don't have state issues
         bind<RssLocalSync>() with singleton { RssLocalSync(di) }
+        bind<com.wanderwildwood.kirinuki.archmodel.FeedFailures>() with
+            singleton { com.wanderwildwood.kirinuki.archmodel.FeedFailures(instance()) }
         bind<com.wanderwildwood.kirinuki.podcast.LocalFolderSync>() with singleton { com.wanderwildwood.kirinuki.podcast.LocalFolderSync(di) }
         bind<com.wanderwildwood.kirinuki.sync.ServerPodcastTags>() with singleton { com.wanderwildwood.kirinuki.sync.ServerPodcastTags(di) }
         bind<com.wanderwildwood.kirinuki.sync.ServerSync>() with singleton { com.wanderwildwood.kirinuki.sync.ServerSync(di) }
