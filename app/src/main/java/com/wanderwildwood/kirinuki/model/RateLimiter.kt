@@ -25,7 +25,9 @@ object RateLimiter {
             val last = lastTime[key] ?: 0
             val now = System.currentTimeMillis()
             val diff = now - last
-            if (diff < DELAY_MS) {
+            // A negative difference means the clock was set back: there is nothing to wait for.
+            // Unchecked, it slept for as long as the clock had moved, and every fetch to that host hung.
+            if (diff in 0 until DELAY_MS) {
                 val remainingTime = DELAY_MS - diff
                 val sleepTime = Random.nextLong(remainingTime, remainingTime * 2)
                 logDebug(LOG_TAG, "Rate limit hit [$key]. Sleeping for $sleepTime ms")
@@ -50,7 +52,9 @@ object RateLimiter {
             val last = lastTime[key] ?: 0
             val now = System.currentTimeMillis()
             val diff = now - last
-            if (diff < DELAY_MS) {
+            // A negative difference means the clock was set back: there is nothing to wait for.
+            // Unchecked, it slept for as long as the clock had moved, and every fetch to that host hung.
+            if (diff in 0 until DELAY_MS) {
                 val remainingTime = DELAY_MS - diff
                 val sleepTime = Random.nextLong(remainingTime, remainingTime * 2)
                 logDebug(LOG_TAG, "Delaying for $sleepTime ms")
