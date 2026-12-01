@@ -21,12 +21,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Alignment
@@ -36,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.wanderwildwood.kirinuki.ui.compose.theme.LocalTypographySettings
 import kotlinx.coroutines.launch
 
 // The same file in every app of this shop, apart from its package line.
@@ -73,6 +77,12 @@ import kotlinx.coroutines.launch
  * already showing, its first row at the very top, calls it once for that swipe, so the list can
  * ask for its rows again. Left null, as in a list that lives only on the phone, that swipe does
  * nothing, as it always did. Saying what the pull set going is the caller's, in words.
+ *
+ * A turn back opens the page a turn forward came from (1 Dec 2026, see ReaderTrail.kt): the list
+ * keeps the page starts it showed going forward, for the swipe, the keys and the edges alike. They
+ * are dropped when the list changes size or row count, when the text size or typeface changes, when
+ * [pageKey] changes (the caller's word that the text is another: an article, the full text), on a
+ * jump ([dropReaderTrail]) and at the top.
  */
 @Composable
 fun ReaderColumn(
@@ -84,6 +94,7 @@ fun ReaderColumn(
     @Suppress("UNUSED_PARAMETER") isScrollbarVisible: Boolean = false,
     onPullAtTop: (() -> Unit)? = null,
     rowStep: (() -> Float?)? = null,
+    pageKey: Any? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -98,12 +109,33 @@ fun ReaderColumn(
     val pages by remember(state) { derivedStateOf { state.overflows() } }
     val spread by remember(state) { derivedStateOf(structuralEqualityPolicy()) { state.spread() } }
 
+    // The page starts shown going forward, so a turn back opens the page turned on from. Known to
+    // the keys and edges through the list, as the line fence is.
+    val trail = rememberSaveable(saver = ReaderTrailSaver) { ReaderTrail() }
+    DisposableEffect(state, trail) {
+        ReaderTrail.attach(state, trail)
+        onDispose { ReaderTrail.detach(state, trail) }
+    }
+    // Other text, or text of another size or face, has other page starts. Not on the first pass,
+    // so a trail brought back after the app was put away is kept until it is shown wrong.
+    val textKey = listOf(LocalTypographySettings.current, LocalDensity.current.density, LocalDensity.current.fontScale, pageKey)
+    val lastTextKey = remember(trail) { arrayOfNulls<Any>(1) }
+    LaunchedEffect(trail, textKey) {
+        if (lastTextKey[0] != null && lastTextKey[0] != textKey) trail.clear()
+        lastTextKey[0] = textKey
+    }
+    LaunchedEffect(state, trail) {
+        snapshotFlow { Triple(state.layoutInfo.viewportSize.width, state.layoutInfo.viewportSize.height, state.rowCount()) }
+            .collect { (w, h, count) -> trail.sized(w, h, count) }
+    }
+
     LaunchedEffect(state) {
         // The tail at the top is a blank page: the rows under it were taken away, or something
         // scrolled past the end. Go back to the last page of rows.
         snapshotFlow { state.layoutInfo.visibleItemsInfo.firstOrNull()?.key == TAIL }
             .collect { blank ->
                 if (blank) {
+                    ReaderTrail.of(state)?.clear()
                     state.scrollToItem(state.layoutInfo.totalItemsCount - 1)
                     state.pageBack()
                 }
@@ -289,41 +321,42 @@ private class SpreadScope(
     }
 }
 
-/** The first row that did not fit, brought to the top. [through] is the [ReaderColumn]'s `rowStep`. */
-internal suspend fun LazyListState.pageForward(through: (() -> Float?)? = null) {
-    val bottom = layoutInfo.viewportSize.height
-    val rows = rows()
-    if (rows.isEmpty()) return
-    val cut = rows.firstOrNull { it.offset + it.size > bottom }
-    when {
-        // The rows on screen fill it exactly: the next page opens on the row after them, if
-        // there is one; if not, this is the last page.
-        cut == null -> {
-            val next = rows.last().index + 1
-            if (next < rowCount()) scrollToItem(next)
-        }
-        // One row taller than the screen: through it a page at a time, from the first line the
-        // foot cut where that is known, or else a screen.
-        cut.offset <= 0 -> scrollBy(through?.invoke()?.takeIf { it > 0f && it < bottom } ?: bottom.toFloat())
-        else -> scrollToItem(cut.index)
-    }
-}
+private val ReaderTrailSaver: Saver<ReaderTrail, IntArray> = Saver(save = { it.save() }, restore = { ReaderTrail.restore(it) })
+
+/** The page as laid out, the blank tail left out (see [ReaderPage]). */
+private fun LazyListState.readerPage(): ReaderPage =
+    ReaderPage(rows().map { ReaderRow(it.index, it.offset, it.offset + it.size) }, layoutInfo.viewportSize.height, rowCount())
+
+/** Where the page opens now (see [ReaderStart]). */
+private fun LazyListState.readerStart(): ReaderStart = ReaderStart(firstVisibleItemIndex, firstVisibleItemScrollOffset)
 
 /**
- * Back a page: the row before the top one comes to rest whole at the foot, with as many whole
- * rows above it as fit.
+ * The list was moved by something other than a page turn (a link to a place in the page, the
+ * voice jumping ahead): from where it lands, a turn back is worked out as before.
  */
-internal suspend fun LazyListState.pageBack() {
-    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
-    val from = firstVisibleItemIndex
-    scrollBy(-layoutInfo.viewportSize.height.toFloat())
-    // A row cut by the top edge waits for the page before; unless it is the one row being
-    // gone back to, taller than the screen, or it is cut by no more than the room left under
-    // that row. A spaced list leaves its gap there, and the row still fits whole.
-    val cut = firstVisibleItemScrollOffset
-    if (cut > 0 && firstVisibleItemIndex + 1 < from) {
-        val before = layoutInfo.visibleItemsInfo.firstOrNull { it.index == from - 1 }
-        val room = before?.let { layoutInfo.viewportSize.height - (it.offset + it.size) } ?: 0
-        scrollToItem(if (cut <= room) firstVisibleItemIndex else firstVisibleItemIndex + 1)
-    }
+internal fun LazyListState.dropReaderTrail() {
+    ReaderTrail.of(this)?.clear()
 }
+
+/** The first row that did not fit, brought to the top. [through] is the [ReaderColumn]'s `rowStep`. */
+internal suspend fun LazyListState.pageForward(through: (() -> Float?)? = null) = readerForwardOn(
+    ReaderTrail.of(this),
+    page = { readerPage() },
+    here = { readerStart() },
+    step = { through?.invoke() },
+    toRow = { index, offset -> scrollToItem(index, offset) },
+    byPixels = { px -> scrollBy(px) },
+)
+
+/**
+ * Back a page: to the page a turn forward came from, when the list is where that turn left it
+ * (see ReaderTrail.kt); otherwise the row before the top one comes to rest whole at the foot, with
+ * as many whole rows above it as fit.
+ */
+internal suspend fun LazyListState.pageBack() = readerBackOn(
+    ReaderTrail.of(this),
+    page = { readerPage() },
+    here = { readerStart() },
+    toRow = { index, offset -> scrollToItem(index, offset) },
+    byPixels = { px -> scrollBy(px) },
+)

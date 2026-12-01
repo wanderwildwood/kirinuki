@@ -33,6 +33,7 @@ import com.wanderwildwood.kirinuki.R
 import com.wanderwildwood.kirinuki.net.isSmolnetUrl
 import com.wanderwildwood.kirinuki.net.isWebUrl
 import com.wanderwildwood.kirinuki.ui.ReaderColumn
+import com.wanderwildwood.kirinuki.ui.dropReaderTrail
 import com.wanderwildwood.kirinuki.ui.compose.components.BarIcon
 import com.wanderwildwood.kirinuki.ui.compose.components.LineFenceCover
 import com.wanderwildwood.kirinuki.ui.compose.components.LocalLineFence
@@ -197,6 +198,7 @@ fun WebPageScreen(
                                             isSmolnetUrl(target) -> onFollowCapsule(target)
                                             index != null && samePage(target, url) ->
                                                 scope.launch {
+                                                    listState.dropReaderTrail()
                                                     listState.scrollToItem(index + if (current.title != null) 1 else 0)
                                                 }
                                             isWebUrl(target) -> onFollowPage(target)

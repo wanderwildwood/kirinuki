@@ -8,6 +8,7 @@ import com.wanderwildwood.kirinuki.model.html.LinearArticle
 import com.wanderwildwood.kirinuki.model.readaloud.ReadAloudScript
 import com.wanderwildwood.kirinuki.model.readaloud.Spoken
 import com.wanderwildwood.kirinuki.ui.ScrollDirection
+import com.wanderwildwood.kirinuki.ui.dropReaderTrail
 import com.wanderwildwood.kirinuki.ui.compose.components.turnPage
 
 /**
@@ -46,6 +47,8 @@ fun FollowSpoken(
                 Where.SHOWING -> return@LaunchedEffect
                 Where.JUST_BELOW -> listState.turnPage(ScrollDirection.DOWN)
                 Where.ELSEWHERE -> {
+                    // A jump, not a turn: a turn back from there is worked out afresh.
+                    listState.dropReaderTrail()
                     listState.scrollToItem(itemOf(now))
                     return@LaunchedEffect
                 }

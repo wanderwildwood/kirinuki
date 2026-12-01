@@ -232,6 +232,8 @@ fun ArticleScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
                         rowStep = { lineFence.stepToCut() },
+                        // Another article, or its full text in place of the summary, has other pages.
+                        pageKey = article?.id to showingFullText,
                     ) {
                         item {
                             // The body is bodyLarge through ProvideScaledText, and the title was the
