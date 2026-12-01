@@ -67,6 +67,7 @@ class FeedsViewModel(
 
     val syncOutcome = repository.syncOutcome
     val syncRunning = repository.syncWorkerRunning
+    val syncProgress = repository.syncProgress
 
     val expandedTags: StateFlow<Set<String>> = repository.expandedTags
 

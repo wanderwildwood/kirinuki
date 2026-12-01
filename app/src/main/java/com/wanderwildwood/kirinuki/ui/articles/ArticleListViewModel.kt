@@ -48,6 +48,7 @@ class ArticleListViewModel(
 
     val syncOutcome = repository.syncOutcome
     val syncRunning = repository.syncWorkerRunning
+    val syncProgress = repository.syncProgress
 
     val currentFeedAndTag: StateFlow<Pair<Long, String>> = repository.currentFeedAndTag
 

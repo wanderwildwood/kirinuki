@@ -58,7 +58,7 @@ fun ArticleListScreen(
     val screenTitle by viewModel.screenTitle.collectAsStateWithLifecycle(initialValue = null)
     val (openFeedId, _) = viewModel.currentFeedAndTag.collectAsStateWithLifecycle().value
     val listState = rememberLazyListState()
-    val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning)
+    val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning, viewModel.syncProgress)
     val isPodcastList by viewModel.isPodcastList.collectAsStateWithLifecycle(initialValue = false)
     val unplayedOnly by viewModel.unplayedOnly.collectAsStateWithLifecycle()
 
@@ -145,7 +145,7 @@ fun ArticleListScreen(
         }
 
         Column(Modifier.fillMaxSize().padding(padding)) {
-                    pulledWords(pull.pulled)?.let { line ->
+                    pulledWords(pull.pulled, pull.pulledAt)?.let { line ->
                         TextMMD(
                             text = line,
                             style = MaterialTheme.typography.labelSmall,

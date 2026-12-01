@@ -78,7 +78,7 @@ fun FeedsScreen(
     val syncing by viewModel.syncing.collectAsStateWithLifecycle(initialValue = false)
     val expandedTags by viewModel.expandedTags.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning)
+    val pull = rememberPull(viewModel::refresh, viewModel.syncOutcome, viewModel.syncRunning, viewModel.syncProgress)
     val continueList by viewModel.continueList.collectAsStateWithLifecycle()
     val mainPageShows by viewModel.mainPageShows.collectAsStateWithLifecycle()
     var continueAll by rememberSaveable { mutableStateOf(false) }
@@ -145,7 +145,7 @@ fun FeedsScreen(
         }
 
         Column(Modifier.fillMaxSize().padding(padding)) {
-                    pulledWords(pull.pulled)?.let { line ->
+                    pulledWords(pull.pulled, pull.pulledAt)?.let { line ->
                         TextMMD(
                             text = line,
                             style = MaterialTheme.typography.labelSmall,

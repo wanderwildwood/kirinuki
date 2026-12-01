@@ -3,9 +3,16 @@ package com.wanderwildwood.kirinuki.ui
 import com.wanderwildwood.kirinuki.archmodel.FailKind
 import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
+import com.wanderwildwood.kirinuki.archmodel.SyncProgress
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PullTest {
     @Test
     fun nothingFromTheSyncMeansItNeverStarted() {
@@ -70,5 +77,61 @@ class PullTest {
     @Test
     fun aSyncThatRanThroughHasDoneEveryFeed() {
         assertEquals(12, SyncOutcome(tried = 12, failed = 1).done)
+    }
+
+    @Test
+    fun aLongSyncShowsItsCountSparinglyAndNeverGivesUp() = runTest {
+        val outcome = MutableStateFlow<SyncOutcome?>(null)
+        val running = MutableStateFlow(false)
+        val progress = MutableStateFlow<SyncProgress?>(null)
+        val state = PullState(backgroundScope, { running.value = true }, outcome, running, progress)
+
+        state.pull()
+        runCurrent()
+        assertEquals(Pulled.Syncing(), state.pulled)
+
+        progress.value = SyncProgress(1, 30)
+        runCurrent()
+        assertEquals(Pulled.Syncing(1, 30), state.pulled)
+
+        // Within two seconds of the last change the line stays as it is: one redraw, not one per feed.
+        progress.value = SyncProgress(2, 30)
+        runCurrent()
+        assertEquals(Pulled.Syncing(1, 30), state.pulled)
+        progress.value = SyncProgress(5, 30)
+        advanceTimeBy(PULL_PROGRESS_EVERY_MS)
+        runCurrent()
+        assertEquals(Pulled.Syncing(5, 30), state.pulled)
+
+        // Ten minutes on it is still syncing, and still says so.
+        advanceTimeBy(600_000L)
+        runCurrent()
+        assertEquals(Pulled.Syncing(5, 30), state.pulled)
+
+        outcome.value = SyncOutcome(tried = 30, failed = 0)
+        runCurrent()
+        assertEquals(Pulled.UpToDate, state.pulled)
+    }
+
+    @Test
+    fun aSyncHeldBackSaysSoAndStillReportsWhenItEnds() = runTest {
+        val outcome = MutableStateFlow<SyncOutcome?>(null)
+        val running = MutableStateFlow(false)
+        val progress = MutableStateFlow<SyncProgress?>(null)
+        val state = PullState(backgroundScope, {}, outcome, running, progress)
+
+        state.pull()
+        advanceTimeBy(PULL_START_MS + 1)
+        runCurrent()
+        assertEquals(Pulled.NotStarted, state.pulled)
+
+        running.value = true
+        progress.value = SyncProgress(0, 4)
+        runCurrent()
+        assertEquals(Pulled.Syncing(0, 4), state.pulled)
+
+        outcome.value = SyncOutcome(tried = 4, failed = 0, ok = false, done = 1, interrupted = true)
+        runCurrent()
+        assertEquals(Pulled.Interrupted(1, 4), state.pulled)
     }
 }

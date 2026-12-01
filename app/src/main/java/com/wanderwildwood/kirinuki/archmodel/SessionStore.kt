@@ -51,7 +51,19 @@ class SessionStore {
     fun setSyncOutcome(outcome: SyncOutcome) {
         _syncOutcome.value = outcome
     }
+
+    private val _syncProgress = MutableStateFlow<SyncProgress?>(null)
+
+    /** How far the sync running now has got; null when none is running. */
+    val syncProgress: StateFlow<SyncProgress?> = _syncProgress.asStateFlow()
+
+    fun setSyncProgress(progress: SyncProgress?) {
+        _syncProgress.value = progress
+    }
 }
+
+/** A sync under way: [done] of [total] feeds dealt with. */
+data class SyncProgress(val done: Int, val total: Int)
 
 /** What a sync of the feeds did: [tried] feeds asked for, [failed] of them not got, [ok] if it ran through. */
 class SyncOutcome(
@@ -66,6 +78,8 @@ class SyncOutcome(
     val done: Int = tried,
     /** Stopped part-way, by the system or the app going away: the feeds not reached were not tried. */
     val interrupted: Boolean = false,
+    /** When it ended, epoch ms: a line shown well after says when. */
+    val at: Long = System.currentTimeMillis(),
 )
 
 /** Why a feed was not got, in the few ways a reader can act on. */

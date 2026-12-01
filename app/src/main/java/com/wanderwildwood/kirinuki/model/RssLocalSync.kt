@@ -24,6 +24,7 @@ import com.wanderwildwood.kirinuki.util.Either
 import com.wanderwildwood.kirinuki.archmodel.FailKind
 import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
+import com.wanderwildwood.kirinuki.archmodel.SyncProgress
 import com.wanderwildwood.kirinuki.util.FilePathProvider
 import com.wanderwildwood.kirinuki.util.fetchOgImage
 import com.wanderwildwood.kirinuki.util.flatMap
@@ -179,14 +180,15 @@ class RssLocalSync(
                         // A folder on the phone is read, not fetched: no network for it.
                         val folders = candidates.filter { it.isLocalFolder }
                         val feedsToFetch = candidates.filterNot { it.isSavedPages || it.isLocalFolder }
-                        tried.set(feedsToFetch.size + folders.size + if (serverSync.isOn && !followUp) 1 else 0)
+                        tried.set(done.get() + feedsToFetch.size + folders.size)
+                        repository.setSyncProgress(SyncProgress(done.get(), tried.get()))
                         folders.forEach { folder ->
                             if (!localFolderSync.sync(folder)) {
                                 failed.incrementAndGet()
                                 failedTitles.add(folder.displayTitle)
                                 failures.add(SyncFailure(folder.displayTitle, FailKind.OTHER))
                             }
-                            done.incrementAndGet()
+                            repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
                         }
 
                         logDebug(LOG_TAG, "Syncing ${feedsToFetch.size} feeds")
@@ -216,7 +218,7 @@ class RssLocalSync(
                                                     failedTitles.add(feed.displayTitle)
                                                     failures.add(fetchFailure.copy(title = feed.displayTitle))
                                                 }
-                                                done.incrementAndGet()
+                                                repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
                                             }
                                     }
                                 }
@@ -240,6 +242,7 @@ class RssLocalSync(
                 } catch (e: Throwable) {
                     Log.e(LOG_TAG, "Outer error", e)
                 } finally {
+                    repository.setSyncProgress(null)
                     // A pass that followed another and found nothing left to fetch says nothing,
                     // so it does not cover what that one came to.
                     if (!(followUp && result && tried.get() == 0)) repository.setSyncOutcome(

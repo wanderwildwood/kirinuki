@@ -918,6 +918,12 @@ class Repository(
         sessionStore.setSyncOutcome(outcome)
     }
 
+    val syncProgress: StateFlow<SyncProgress?> = sessionStore.syncProgress
+
+    fun setSyncProgress(progress: SyncProgress?) {
+        sessionStore.setSyncProgress(progress)
+    }
+
     /**
      * Set the retry after time for feeds with the given base URL.
      *
