@@ -359,7 +359,9 @@ class Repository(
                         val startedAt = value ?: Instant.EPOCH
                         val remaining =
                             SYNC_SETTLE_SECONDS - Duration.between(startedAt, Instant.now()).seconds
-                        if (remaining <= 0) {
+                        // More than the whole settle time left means the stamp is in the future: the
+                        // clock was set back since. That is no sync, and waiting it out could take days.
+                        if (remaining <= 0 || remaining > SYNC_SETTLE_SECONDS) {
                             emit(false)
                         } else {
                             emit(true)
