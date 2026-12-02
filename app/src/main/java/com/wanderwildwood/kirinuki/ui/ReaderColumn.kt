@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.structuralEqualityPolicy
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -39,8 +41,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.wanderwildwood.kirinuki.ui.compose.components.LineFence
 import com.wanderwildwood.kirinuki.ui.compose.theme.LocalTypographySettings
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 
 // The same file in every app of this shop, apart from its package line.
 
@@ -121,12 +125,22 @@ fun ReaderColumn(
     val textKey = listOf(LocalTypographySettings.current, LocalDensity.current.density, LocalDensity.current.fontScale, pageKey)
     val lastTextKey = remember(trail) { arrayOfNulls<Any>(1) }
     LaunchedEffect(trail, textKey) {
-        if (lastTextKey[0] != null && lastTextKey[0] != textKey) trail.clear()
+        val changed = lastTextKey[0] != null && lastTextKey[0] != textKey
+        if (changed) trail.clear()
         lastTextKey[0] = textKey
+        // Inside a row taller than the screen, the same offset now cuts through a line.
+        if (changed) state.settleOnLine()
     }
     LaunchedEffect(state, trail) {
+        var lastWidth = 0
         snapshotFlow { Triple(state.layoutInfo.viewportSize.width, state.layoutInfo.viewportSize.height, state.rowCount()) }
-            .collect { (w, h, count) -> trail.sized(w, h, count) }
+            .collect { (w, h, count) ->
+                trail.sized(w, h, count)
+                // Narrower or wider, a tall row's lines break elsewhere: the same as a size change.
+                val rewrapped = lastWidth > 0 && w > 0 && w != lastWidth
+                if (w > 0) lastWidth = w
+                if (rewrapped) state.settleOnLine()
+            }
     }
 
     LaunchedEffect(state) {
@@ -353,10 +367,32 @@ internal suspend fun LazyListState.pageForward(through: (() -> Float?)? = null) 
  * (see ReaderTrail.kt); otherwise the row before the top one comes to rest whole at the foot, with
  * as many whole rows above it as fit.
  */
-internal suspend fun LazyListState.pageBack() = readerBackOn(
-    ReaderTrail.of(this),
-    page = { readerPage() },
-    here = { readerStart() },
-    toRow = { index, offset -> scrollToItem(index, offset) },
-    byPixels = { px -> scrollBy(px) },
-)
+internal suspend fun LazyListState.pageBack() {
+    readerBackOn(
+        ReaderTrail.of(this),
+        page = { readerPage() },
+        here = { readerStart() },
+        toRow = { index, offset -> scrollToItem(index, offset) },
+        byPixels = { px -> scrollBy(px) },
+    )
+    settleOnLine()
+}
+
+/**
+ * A page that opens inside a row, partway through a line of it (a turn back to an offset in a row
+ * taller than the screen, made at another text size or width), moves up to that line's start so the
+ * line shows whole (see [readerLineSettle]). The lines are the reader's [LineFence]; without one, or
+ * at a row's top, nothing moves.
+ */
+internal suspend fun LazyListState.settleOnLine() {
+    if (firstVisibleItemScrollOffset <= 0) return
+    val fence = LineFence.of(this) ?: return
+    // The fence hears where the lines are when they are placed, after the move: wait for that.
+    if (coroutineContext[MonotonicFrameClock] == null) return
+    repeat(2) { withFrameNanos { } }
+    if (firstVisibleItemScrollOffset <= 0) return
+    val px = readerLineSettle(fence.lines.values.asSequence().flatten(), fence.viewTop) ?: return
+    val from = readerStart()
+    scrollBy(px)
+    ReaderTrail.of(this)?.moved(from, readerStart())
+}

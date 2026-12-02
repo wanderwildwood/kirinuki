@@ -1,6 +1,7 @@
 package com.wanderwildwood.kirinuki.ui
 
 import java.util.WeakHashMap
+import kotlin.math.floor
 
 /*
  * A turn back in the reader opens the page a turn forward came from (1 Dec 2026).
@@ -126,6 +127,14 @@ internal class ReaderTrail {
         starts[starts.size - 1] = at
     }
 
+    /**
+     * The page was moved from [from] to [to] without a turn: up to the start of the line the top cut
+     * ([readerLineSettle]). The trail goes on from where it now opens.
+     */
+    fun moved(from: ReaderStart, to: ReaderStart) {
+        if (from != to && starts.lastOrNull() == from) starts[starts.size - 1] = to
+    }
+
     /** The size, then two numbers a start, for the screen's saved state. */
     fun save(): IntArray = IntArray(3 + starts.size * 2).also { out ->
         out[0] = width
@@ -247,4 +256,24 @@ internal inline fun readerBackAsBefore(
         val room = before?.let { laid.height - it.bottom } ?: 0
         toRow(if (cut <= room) after.index else after.index + 1, 0)
     }
+}
+
+/** A line that crosses the top by less than this is taken as whole, as the fence takes the foot. */
+private const val SETTLE_SLACK = 1f
+
+/**
+ * Inside a row taller than the screen, how far to move so no line is cut by the [top] edge: up to
+ * the start of the line it cuts, in whole pixels and never short of it, or null when it cuts none.
+ * Never down, so the line that showed partly at the top is the first one whole, and none is skipped.
+ * [lines] are the reader's lines, top to bottom in pixels on the same scale as [top] (the LineFence's).
+ *
+ * The turn forward through such a row brings the line the foot cut flush with the top, and so opens
+ * on a whole line; a turn back goes to a pixel offset in the row, which after the text size, face or
+ * width changed is no longer between two lines (1 Dec 2026).
+ */
+internal fun readerLineSettle(lines: Sequence<ClosedFloatingPointRange<Float>>, top: Float): Float? {
+    val start = lines
+        .filter { it.start < top - SETTLE_SLACK && it.endInclusive > top + SETTLE_SLACK }
+        .minOfOrNull { it.start } ?: return null
+    return floor(start - top)
 }
