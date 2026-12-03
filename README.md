@@ -1,8 +1,8 @@
 # 切抜 kirinuki — Feeds
 
-A reader for the [Mudita Kompakt](https://mudita.com/products/kompakt/), built for its
-E Ink screen: text on paper, no images, and everything kept on the phone. Feeds, and the
-smolnet — Gemini, gopher and Spartan.
+A reader and podcast player for the [Mudita Kompakt](https://mudita.com/products/kompakt/),
+built for its E Ink screen: feeds as plain text, podcasts played under their show notes, and
+Gemini, gopher and Spartan alongside. No images, and everything kept on the phone.
 
 *Kirinuki* is 切抜 — a cutting, the thing you take out of a newspaper with scissors and
 keep. 切 (to cut), 抜 (to take out). It is what this is: pieces cut from somewhere else and
