@@ -102,6 +102,8 @@ fun EpisodePanel(
     // The download service is another process: nothing is asked of it on the main thread.
     // Unknown (null) until the first tick below has asked, a moment after the panel opens.
     var download by remember { mutableStateOf<DownloadState?>(null) }
+    // Whether the kept copy is on the SD card, asked with the state (it reads the volumes).
+    var keptOnCard by remember { mutableStateOf(false) }
     var downloadBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var removeArmed by rememberArmedFlag()
@@ -146,7 +148,11 @@ fun EpisodePanel(
             if (sleepAt > 0L && nowSleepAt == 0L) sleepChoice = 0
             sleepAt = nowSleepAt
             // The download service is another process: asked off the main thread.
-            download = withContext(Dispatchers.IO) { store.downloadState(episode.itemId) }
+            withContext(Dispatchers.IO) {
+                val state = store.downloadState(episode.itemId)
+                keptOnCard = state == DownloadState.Kept && store.onCard(episode.itemId)
+                download = state
+            }
             delay(TICK_MS)
         }
     }
@@ -224,6 +230,8 @@ fun EpisodePanel(
                             DownloadState.Kept ->
                                 if (removeArmed) {
                                     stringResource(R.string.episode_remove_armed)
+                                } else if (keptOnCard) {
+                                    stringResource(R.string.episode_kept_card)
                                 } else {
                                     stringResource(R.string.episode_kept)
                                 }

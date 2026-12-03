@@ -7,6 +7,10 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.core.content.edit
 import androidx.preference.PreferenceManager
+import okhttp3.OkHttpClient
+import org.kodein.di.DIAware
+import org.kodein.di.direct
+import org.kodein.di.instance
 import java.io.File
 
 /**
@@ -106,6 +110,12 @@ class EpisodeStore(
             ?: volumes.of(place())?.resolve(name)
     }
 
+    /** Whether the kept copy is on the removable card, not the phone's own storage. */
+    fun onCard(itemId: Long): Boolean {
+        val card = volumes.card() ?: return false
+        return card.resolve(itemId.toString()).exists()
+    }
+
     /** Where a new download goes: the reader's choice, or the phone when the card is gone. */
     private fun place(): EpisodePlace =
         episodePlaceFromString(
@@ -119,6 +129,9 @@ class EpisodeStore(
     fun downloadState(itemId: Long): DownloadState {
         val pending = prefs.getLong(DOWNLOAD + itemId, NONE)
         if (pending == NONE) {
+            // A download that failed stays said until the reader tries again or removes it,
+            // not for one look and then back to a plain "Download".
+            if (prefs.getBoolean(FAILED + itemId, false) && file(itemId)?.isFile != true) return DownloadState.Failed
             val short = prefs.getInt(NO_ROOM + itemId, 0)
             if (short != 0 && file(itemId)?.isFile != true) return DownloadState.NoRoom(onCard = short == 2)
         }
@@ -174,7 +187,10 @@ class EpisodeStore(
                 // Failed, or the download service has forgotten it. Either way what is on
                 // disk is not a whole episode, and playing it would stop partway through.
                 else -> {
-                    prefs.edit { remove(DOWNLOAD + itemId) }
+                    prefs.edit {
+                        remove(DOWNLOAD + itemId)
+                        if (status != null) putBoolean(FAILED + itemId, true)
+                    }
                     file(itemId)?.delete()
                     return if (status == null) DownloadState.None else DownloadState.Failed
                 }
@@ -213,14 +229,31 @@ class EpisodeStore(
             prefs.edit { putInt(NO_ROOM + itemId, if (onCard) 2 else 1) }
             return false
         }
-        prefs.edit { remove(NO_ROOM + itemId) }
+        prefs.edit {
+            remove(NO_ROOM + itemId)
+            remove(FAILED + itemId)
+        }
+        // Tracking links chain more redirects than the download service follows, so the last
+        // address is found here first. Not on a metered network when wifi only is set: the
+        // download waits for wifi, and so does this. Any failure keeps the original address.
+        val address =
+            if (onlyOnWifi && !onUnmeteredNetwork()) {
+                url
+            } else {
+                try {
+                    val client = (appContext as? DIAware)?.di?.direct?.instance<OkHttpClient>()
+                    client?.let { resolveRedirects(url, probeWith(it)) } ?: url
+                } catch (e: Exception) {
+                    url
+                }
+            }
         // An address the download service will not take (not http or https), or the service
         // itself switched off: false, and the panel says the download failed.
         val id =
             try {
                 val request =
                     DownloadManager
-                        .Request(Uri.parse(url))
+                        .Request(Uri.parse(address))
                         .setTitle(title)
                         .let {
                             if (onCard) {
@@ -255,7 +288,10 @@ class EpisodeStore(
             appContext.getSystemService(DownloadManager::class.java)?.remove(pending)
             prefs.edit { remove(DOWNLOAD + itemId) }
         }
-        prefs.edit { remove(NO_ROOM + itemId) }
+        prefs.edit {
+            remove(NO_ROOM + itemId)
+            remove(FAILED + itemId)
+        }
         file(itemId)?.delete()
     }
 
@@ -285,6 +321,7 @@ class EpisodeStore(
         private const val DIR = EPISODES_DIR
         private const val PREF_PLACE = com.wanderwildwood.kirinuki.archmodel.PREF_EPISODES_PLACE
         private const val NO_ROOM = "noroom_"
+        private const val FAILED = "failed_"
         private const val NONE = -1L
 
         internal const val POSITION = "position_"
@@ -295,7 +332,7 @@ class EpisodeStore(
         private const val WIFI_ONLY = "wifionly_"
         private const val SPEED = "speed"
         private const val LAST = "last"
-        private val KEYED = listOf(POSITION, POSITION_AT, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY, NO_ROOM)
+        private val KEYED = listOf(POSITION, POSITION_AT, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY, NO_ROOM, FAILED)
     }
 }
 

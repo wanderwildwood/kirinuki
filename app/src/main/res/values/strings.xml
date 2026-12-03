@@ -564,6 +564,7 @@
   <string name="turn_with_phone_summary">Articles and capsules turn sideways when the phone does. Everything else stays upright.</string>
   <string name="podcasts_in_all_feeds_summary">Episodes and articles together, newest first. Podcasts keep their own row either way.</string>
   <string name="episode_kept">On this phone</string>
+  <string name="episode_kept_card">On the SD card</string>
   <!-- Settings: what the main page lists -->
   <string name="main_page_shows">Main page shows</string>
   <string name="main_page_everything">Everything</string>
@@ -580,7 +581,7 @@
   <!-- A small mark on a row: its sound or text is on the phone and works with the radio off -->
   <string name="on_phone_mark">On phone</string>
   <string name="episode_remove_armed">Remove — tap again</string>
-  <string name="episode_download_failed">Download failed</string>
+  <string name="episode_download_failed">Download failed. Tap to try again</string>
   <string name="episode_no_room_phone">Not enough room on the phone</string>
   <string name="episode_no_room_card">Not enough room on the SD card</string>
   <string name="play_next_episode">Play the next episode</string>
