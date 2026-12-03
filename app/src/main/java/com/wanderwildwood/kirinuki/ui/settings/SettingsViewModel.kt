@@ -10,6 +10,8 @@ import com.wanderwildwood.kirinuki.model.DownloadedArticles
 import com.wanderwildwood.kirinuki.net.gemini.KnownHost
 import com.wanderwildwood.kirinuki.net.gemini.KnownHosts
 import com.wanderwildwood.kirinuki.podcast.EpisodeButtons
+import com.wanderwildwood.kirinuki.podcast.EpisodePlace
+import com.wanderwildwood.kirinuki.podcast.EpisodeVolumes
 import com.wanderwildwood.kirinuki.util.FilePathProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +56,29 @@ class SettingsViewModel(
     val episodeButtons: StateFlow<EpisodeButtons> = repository.episodeButtons
 
     fun setEpisodeButtons(value: EpisodeButtons) = repository.setEpisodeButtons(value)
+
+    val playNextEpisode: StateFlow<Boolean> = repository.playNextEpisode
+
+    fun setPlayNextEpisode(value: Boolean) = repository.setPlayNextEpisode(value)
+
+    val episodesPlace: StateFlow<EpisodePlace> = repository.episodesPlace
+
+    fun setEpisodesPlace(value: EpisodePlace) = repository.setEpisodesPlace(value)
+
+    /** Whether a card is in the slot; asked when the screen opens, off the main thread. */
+    private val _cardMounted = MutableStateFlow(false)
+    val cardMounted: StateFlow<Boolean> = _cardMounted
+
+    fun checkCard() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val mounted = EpisodeVolumes(getApplication<android.app.Application>()).card() != null
+            _cardMounted.value = mounted
+            // The card is gone: new downloads go to the phone, and the choice says so.
+            if (!mounted && repository.episodesPlace.value == EpisodePlace.CARD) {
+                repository.setEpisodesPlace(EpisodePlace.PHONE)
+            }
+        }
+    }
     val syncOnlyWhenCharging: StateFlow<Boolean> = repository.syncOnlyWhenCharging
     val syncFrequency: StateFlow<SyncFrequency> = repository.syncFrequency
     val textScale: StateFlow<Float> = repository.textScale

@@ -122,6 +122,12 @@ class EpisodeService :
                             // Heard to the end is played: the episode leaves the count and,
                             // when the list is showing only what is left, the list.
                             appScope.launch { repository.setPlayed(id, played = true) }
+                            // Off unless asked: a listener who falls asleep to one episode
+                            // does not want the next one playing into the night. The next is
+                            // loaded the way a skip loads it, so a kept copy is used before
+                            // streaming; streaming is allowed over any network, as it is
+                            // from the panel, and only downloads are held to Wi-Fi.
+                            if (repository.playNextEpisode.value) playNextAfter(id)
                         }
                     }
                 }
@@ -275,14 +281,27 @@ class EpisodeService :
         }
     }
 
+    /** Starts the next unplayed episode of the show, if there is one; if not, stops as before. */
+    private fun playNextAfter(endedId: Long) {
+        appScope.launch {
+            val target = repository.nextEpisodeToPlay(endedId) ?: return@launch
+            withContext(Dispatchers.Main) {
+                val current = player ?: return@withContext
+                // The listener moved on, or started something else, while this was looked up.
+                if (currentItemId() != endedId || current.playbackState != Player.STATE_ENDED) return@withContext
+                load(current, target, play = true)
+            }
+        }
+    }
+
     private fun load(
         current: ExoPlayer,
         episode: FeedItemWithFeed,
+        play: Boolean = current.playWhenReady,
     ) {
         val link = episode.enclosureLink ?: return
         savePosition()
         val kept = store.file(episode.id)?.takeIf { store.downloadState(episode.id) == DownloadState.Kept }
-        val playing = current.playWhenReady
         current.setMediaItem(
             episodeMediaItem(
                 itemId = episode.id,
@@ -293,7 +312,7 @@ class EpisodeService :
             store.position(episode.id),
         )
         current.prepare()
-        current.playWhenReady = playing
+        current.playWhenReady = play
     }
 
     private fun setSleep(minutes: Int) {

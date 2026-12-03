@@ -581,6 +581,14 @@
   <string name="on_phone_mark">On phone</string>
   <string name="episode_remove_armed">Remove — tap again</string>
   <string name="episode_download_failed">Download failed</string>
+  <string name="episode_no_room_phone">Not enough room on the phone</string>
+  <string name="episode_no_room_card">Not enough room on the SD card</string>
+  <string name="play_next_episode">Play the next episode</string>
+  <string name="play_next_episode_summary">When an episode ends, the next unplayed one of the show starts. Off, it stops.</string>
+  <string name="episodes_saved_where">Where episodes are saved</string>
+  <string name="episodes_saved_phone">On the phone</string>
+  <string name="episodes_saved_card">On the SD card</string>
+  <string name="episodes_saved_where_summary">Only new downloads go here. Episodes already saved stay where they are.</string>
   <string name="episode_chapters">Chapters</string>
   <string name="episode_transcript">Transcript</string>
   <string name="episode_transcript_now">Go to now</string>

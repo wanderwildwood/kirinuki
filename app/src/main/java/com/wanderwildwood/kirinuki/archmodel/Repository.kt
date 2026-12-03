@@ -32,6 +32,8 @@ import com.wanderwildwood.kirinuki.model.FeedListItem
 import com.wanderwildwood.kirinuki.model.FeedListFilter
 import com.wanderwildwood.kirinuki.model.emptyFeedListFilter
 import com.wanderwildwood.kirinuki.podcast.EpisodeButtons
+import com.wanderwildwood.kirinuki.podcast.EpisodePlace
+import com.wanderwildwood.kirinuki.podcast.nextToPlayId
 import com.wanderwildwood.kirinuki.podcast.neighborEpisodeId
 import com.wanderwildwood.kirinuki.util.Either
 import com.wanderwildwood.kirinuki.util.addDynamicShortcutToFeed
@@ -254,11 +256,33 @@ class Repository(
 
     fun setEpisodeButtons(value: EpisodeButtons) = settingsStore.setEpisodeButtons(value)
 
+    val playNextEpisode: StateFlow<Boolean> = settingsStore.playNextEpisode
+
+    fun setPlayNextEpisode(value: Boolean) = settingsStore.setPlayNextEpisode(value)
+
+    val episodesPlace: StateFlow<EpisodePlace> = settingsStore.episodesPlace
+
+    fun setEpisodesPlace(value: EpisodePlace) = settingsStore.setEpisodesPlace(value)
+
     /**
      * The episode after or before [itemId] in its show, in the order the show's list has them
      * and leaving out played ones when the list does. Null at either end.
      */
     suspend fun episode(itemId: Long): FeedItemWithFeed? = feedItemStore.loadFeedItemWithFeed(itemId)
+
+    /**
+     * The episode to play when [itemId] ends: the next in the show's list order that is not
+     * played yet, whatever the list is set to show. Null when there is none.
+     */
+    suspend fun nextEpisodeToPlay(itemId: Long): FeedItemWithFeed? {
+        val feedId = feedItemStore.getArticle(itemId)?.feedId ?: return null
+        val shown = feedItemStore.getEpisodeIdsInFeed(feedId = feedId, currentId = itemId, unplayedOnly = false)
+        val unplayed = feedItemStore.getEpisodeIdsInFeed(feedId = feedId, currentId = itemId, unplayedOnly = true).toSet()
+        val ordered =
+            if (settingsStore.currentSorting.value == SortingOptions.NEWEST_FIRST) shown else shown.asReversed()
+        val id = nextToPlayId(ordered, itemId) { it !in unplayed } ?: return null
+        return feedItemStore.loadFeedItemWithFeed(id)
+    }
 
     suspend fun neighborEpisode(
         itemId: Long,

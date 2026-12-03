@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import androidx.core.content.edit
+import androidx.preference.PreferenceManager
 import java.io.File
 
 /**
@@ -21,6 +22,7 @@ class EpisodeStore(
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val volumes = EpisodeVolumes(appContext)
 
     /** Where the listener stopped, or 0 for an episode not started or heard to the end. */
     fun position(itemId: Long): Long = prefs.getLong(POSITION + itemId, 0L)
@@ -38,13 +40,12 @@ class EpisodeStore(
      * [downloadState] about each, so one still arriving is left out. Off the main thread.
      */
     fun keptIds(): Set<Long> =
-        appContext
-            .getExternalFilesDir(DIR)
-            ?.listFiles()
-            ?.mapNotNull { it.name.toLongOrNull() }
-            ?.filter { downloadState(it) == DownloadState.Kept }
-            ?.toSet()
-            .orEmpty()
+        volumes
+            .all()
+            .flatMap { it.listFiles()?.toList().orEmpty() }
+            .mapNotNull { it.name.toLongOrNull() }
+            .filter { downloadState(it) == DownloadState.Kept }
+            .toSet()
 
     fun savePosition(
         itemId: Long,
@@ -93,10 +94,23 @@ class EpisodeStore(
     // ---- Keeping the sound on the phone ----------------------------------------------------
 
     /**
-     * The kept copy. In the app's own external files, which is where [DownloadManager] can
-     * write without a storage permission, and which goes with the app when it is uninstalled.
+     * The kept copy, wherever it was saved: on the phone or on the card. In the app's own
+     * external files either way, which is where [DownloadManager] can write without a storage
+     * permission, and which goes with the app when it is uninstalled. With none yet, where a
+     * new one would go. A card that is out of the slot is not looked in, so what is on it
+     * reads as not downloaded rather than as an error.
      */
-    fun file(itemId: Long): File? = appContext.getExternalFilesDir(DIR)?.resolve(itemId.toString())
+    fun file(itemId: Long): File? {
+        val name = itemId.toString()
+        return volumes.all().map { it.resolve(name) }.firstOrNull { it.exists() }
+            ?: volumes.of(place())?.resolve(name)
+    }
+
+    /** Where a new download goes: the reader's choice, or the phone when the card is gone. */
+    private fun place(): EpisodePlace =
+        episodePlaceFromString(
+            PreferenceManager.getDefaultSharedPreferences(appContext).getString(PREF_PLACE, null),
+        )
 
     /**
      * Where the episode stands. Asked for every time rather than remembered, because the
@@ -104,6 +118,10 @@ class EpisodeStore(
      */
     fun downloadState(itemId: Long): DownloadState {
         val pending = prefs.getLong(DOWNLOAD + itemId, NONE)
+        if (pending == NONE) {
+            val short = prefs.getInt(NO_ROOM + itemId, 0)
+            if (short != 0 && file(itemId)?.isFile != true) return DownloadState.NoRoom(onCard = short == 2)
+        }
         if (pending != NONE) {
             val manager = appContext.getSystemService(DownloadManager::class.java)
             val status =
@@ -168,6 +186,11 @@ class EpisodeStore(
     /**
      * Hands the fetch to the system, which carries on with the app closed and the screen off.
      *
+     * Before it starts, the place chosen is asked whether it has room: a download that breaks
+     * off on a full card is tens of megabytes of waiting for nothing. [lengthBytes] is the
+     * episode's declared length, 0 when not known. False when it did not start; [downloadState]
+     * then says whether that was for want of room.
+     *
      * Wifi only unless the reader has said otherwise, under a switch of its own: an episode is
      * tens of megabytes, and the feeds a few kilobytes. Asked for away from wifi, it waits and
      * starts on the next network that is not metered.
@@ -177,9 +200,20 @@ class EpisodeStore(
         url: String,
         title: String,
         onlyOnWifi: Boolean,
+        lengthBytes: Long = 0L,
     ): Boolean {
         val manager = appContext.getSystemService(DownloadManager::class.java) ?: return false
         file(itemId)?.delete()
+        // Only new downloads follow the setting; a card that has gone since it was chosen is
+        // the phone again (the settings screen puts the choice back the next time it opens).
+        val onCard = place() == EpisodePlace.CARD && volumes.card() != null
+        val folder = volumes.of(if (onCard) EpisodePlace.CARD else EpisodePlace.PHONE) ?: return false
+        folder.mkdirs()
+        if (!hasRoomFor(folder.usableSpace, lengthBytes)) {
+            prefs.edit { putInt(NO_ROOM + itemId, if (onCard) 2 else 1) }
+            return false
+        }
+        prefs.edit { remove(NO_ROOM + itemId) }
         // An address the download service will not take (not http or https), or the service
         // itself switched off: false, and the panel says the download failed.
         val id =
@@ -188,7 +222,13 @@ class EpisodeStore(
                     DownloadManager
                         .Request(Uri.parse(url))
                         .setTitle(title)
-                        .setDestinationInExternalFilesDir(appContext, DIR, itemId.toString())
+                        .let {
+                            if (onCard) {
+                                it.setDestinationUri(Uri.fromFile(folder.resolve(itemId.toString())))
+                            } else {
+                                it.setDestinationInExternalFilesDir(appContext, DIR, itemId.toString())
+                            }
+                        }
                         .setAllowedOverMetered(!onlyOnWifi)
                         .setAllowedOverRoaming(false)
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
@@ -215,6 +255,7 @@ class EpisodeStore(
             appContext.getSystemService(DownloadManager::class.java)?.remove(pending)
             prefs.edit { remove(DOWNLOAD + itemId) }
         }
+        prefs.edit { remove(NO_ROOM + itemId) }
         file(itemId)?.delete()
     }
 
@@ -224,7 +265,7 @@ class EpisodeStore(
      */
     fun forgetAllBut(validIds: Set<Long>): Int {
         var removed = 0
-        appContext.getExternalFilesDir(DIR)?.listFiles()?.forEach { file ->
+        volumes.all().flatMap { it.listFiles()?.toList().orEmpty() }.forEach { file ->
             val id = file.name.toLongOrNull()
             if (id == null || id !in validIds) {
                 if (file.delete()) removed++
@@ -241,7 +282,9 @@ class EpisodeStore(
 
     companion object {
         private const val PREFS = "episodes"
-        private const val DIR = "episodes"
+        private const val DIR = EPISODES_DIR
+        private const val PREF_PLACE = com.wanderwildwood.kirinuki.archmodel.PREF_EPISODES_PLACE
+        private const val NO_ROOM = "noroom_"
         private const val NONE = -1L
 
         internal const val POSITION = "position_"
@@ -252,7 +295,7 @@ class EpisodeStore(
         private const val WIFI_ONLY = "wifionly_"
         private const val SPEED = "speed"
         private const val LAST = "last"
-        private val KEYED = listOf(POSITION, POSITION_AT, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY)
+        private val KEYED = listOf(POSITION, POSITION_AT, DURATION, FINISHED, DOWNLOAD, WIFI_ONLY, NO_ROOM)
     }
 }
 
@@ -275,4 +318,9 @@ sealed interface DownloadState {
     data object Kept : DownloadState
 
     data object Failed : DownloadState
+
+    /** Not started: the place chosen has too little room. */
+    data class NoRoom(
+        val onCard: Boolean,
+    ) : DownloadState
 }

@@ -228,6 +228,10 @@ fun EpisodePanel(
                                     stringResource(R.string.episode_kept)
                                 }
                             DownloadState.Failed -> stringResource(R.string.episode_download_failed)
+                            is DownloadState.NoRoom ->
+                                stringResource(
+                                    if (d.onCard) R.string.episode_no_room_card else R.string.episode_no_room_phone,
+                                )
                         },
                     style = MaterialTheme.typography.bodyLarge,
                     maxLines = 1,
@@ -249,14 +253,17 @@ fun EpisodePanel(
                             }
                             when (download) {
                                 null -> Unit
-                                DownloadState.None, DownloadState.Failed ->
+                                DownloadState.None, DownloadState.Failed, is DownloadState.NoRoom ->
                                     ask {
                                         if (store.download(episode.itemId, episode.url, episode.title, onlyOnWifi)) {
                                             // Chapters and transcript go with the sound, so they open offline too.
                                             onKeepExtras()
                                             store.downloadState(episode.itemId)
                                         } else {
-                                            DownloadState.Failed
+                                            // Too little room is its own answer; anything else
+                                            // is a download that could not be started.
+                                            store.downloadState(episode.itemId).takeIf { it is DownloadState.NoRoom }
+                                                ?: DownloadState.Failed
                                         }
                                     }
                                 is DownloadState.Downloading, DownloadState.WaitingForWifi ->
