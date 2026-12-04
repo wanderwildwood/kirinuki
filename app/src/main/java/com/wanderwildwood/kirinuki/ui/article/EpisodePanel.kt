@@ -23,6 +23,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,8 +119,12 @@ fun EpisodePanel(
 
     // A tap on a chapter or a line: on the playing episode it seeks; on one not loaded it sets
     // the place Play will start from.
+    // Read when called, not when this function was made: a seek handed down to the bar keeps
+    // the function from the panel's first drawing, when the controller was still connecting.
+    val currentController by rememberUpdatedState(controller)
+
     fun seekToMs(ms: Long) {
-        val c = controller
+        val c = currentController
         if (c != null && isThis) {
             c.seekTo(ms)
         } else {

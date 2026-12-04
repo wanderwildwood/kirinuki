@@ -1,8 +1,8 @@
 package com.wanderwildwood.kirinuki.ui.article
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +43,7 @@ internal fun seekMsAt(
 /**
  * The episode's progress as a plain bar. A tap jumps there. A drag shows the place it would
  * jump to through [onDragAt] (the time line reads it) and jumps once the finger lifts, so the
- * sound and the e-ink screen are not chased along the whole drag.
+ * sound is not chased along the whole drag.
  */
 @Composable
 fun EpisodeSeekBar(
@@ -76,34 +76,34 @@ fun EpisodeSeekBar(
                         true
                     }
                 }.pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        seek(seekMsAt(offset.x, size.width.toFloat(), duration))
-                    }
-                }.pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            val ms = seekMsAt(offset.x, size.width.toFloat(), duration)
-                            dragMs = ms
-                            dragAt(ms)
-                        },
-                        onHorizontalDrag = { change, _ ->
+                    // One gesture for both: the place follows the finger from the moment it
+                    // touches, and the jump is to where it lifts. A tap is a drag that never moved.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        var ms = seekMsAt(down.position.x, size.width.toFloat(), duration)
+                        dragMs = ms
+                        dragAt(ms)
+                        var lifted = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                lifted = true
+                                break
+                            }
                             change.consume()
-                            val ms = seekMsAt(change.position.x, size.width.toFloat(), duration)
-                            if (ms != dragMs) {
+                            val now = seekMsAt(change.position.x, size.width.toFloat(), duration)
+                            if (now != ms) {
+                                ms = now
                                 dragMs = ms
                                 dragAt(ms)
                             }
-                        },
-                        onDragEnd = {
-                            dragMs?.let { seek(it) }
-                            dragMs = null
-                            dragAt(null)
-                        },
-                        onDragCancel = {
-                            dragMs = null
-                            dragAt(null)
-                        },
-                    )
+                        }
+                        if (lifted) seek(ms)
+                        dragMs = null
+                        dragAt(null)
+                    }
                 },
     ) {
         val barHeight = 10.dp.toPx()
