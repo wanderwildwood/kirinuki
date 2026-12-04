@@ -23,26 +23,33 @@ class KirinukiGoItem(
     }
 
     /**
-     * Potentially with HTML
+     * Potentially with HTML. The fullest text the item carries: many podcast hosts put a short
+     * teaser in description and the whole show notes in itunes:summary or content:encoded.
      */
     val content: String by lazy {
-        sequence {
-            if (goItem.content?.isNotBlank() == true) {
-                yield(goItem.content)
-            }
+        val candidates =
+            sequence {
+                if (goItem.content?.isNotBlank() == true) {
+                    yield(goItem.content)
+                }
 
-            if (goItem.description?.isNotBlank() == true) {
-                yield(goItem.description)
-            }
+                if (goItem.description?.isNotBlank() == true) {
+                    yield(goItem.description)
+                }
 
-            goItem.extensions?.entries?.forEach { (_, value) ->
-                value.entries.forEach { (_, value) ->
-                    value.forEach { extension ->
-                        recursiveExtensionMediaDescription(extension)
+                if (goItem.iTunesExt?.summary?.isNotBlank() == true) {
+                    yield(goItem.iTunesExt.summary)
+                }
+
+                goItem.extensions?.entries?.forEach { (_, value) ->
+                    value.entries.forEach { (_, value) ->
+                        value.forEach { extension ->
+                            recursiveExtensionMediaDescription(extension)
+                        }
                     }
                 }
-            }
-        }.firstOrNull() ?: ""
+            }.toList()
+        fullestText(candidates)
     }
 
     val plainContent: String by lazy {
@@ -380,3 +387,16 @@ fun makeGoItem(
     updated = updated,
     updatedParsed = updatedParsed,
 )
+
+/**
+ * The candidate with the most text. Order breaks near-ties: a candidate earlier in the list
+ * wins unless a later one has clearly more words (a fifth more), so formatted content:encoded
+ * is not swapped for a plain description that only adds a footer line.
+ */
+internal fun fullestText(candidates: List<String>): String {
+    if (candidates.isEmpty()) return ""
+    val lengths = candidates.map { HtmlToPlainTextConverter().convert(it).trim().length }
+    val longest = lengths.max()
+    val index = lengths.indexOfFirst { it * 5 >= longest * 4 }
+    return candidates[index]
+}

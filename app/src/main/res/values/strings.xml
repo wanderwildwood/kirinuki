@@ -548,6 +548,7 @@
   <string name="show_played_episodes">Show played episodes too</string>
   <string name="nothing_unplayed">No unplayed episodes.</string>
   <string name="episode_position_of">%1$s of %2$s</string>
+  <string name="episode_seek_bar">Place in the episode. Tap or drag to move.</string>
   <string name="episode_keep">Download</string>
   <string name="episode_downloading">Downloading</string>
   <string name="episode_downloading_percent">Downloading %d%%</string>

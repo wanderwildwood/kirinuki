@@ -108,6 +108,8 @@ fun EpisodePanel(
     val scope = rememberCoroutineScope()
     var removeArmed by rememberArmedFlag()
     var chaptersOpen by remember { mutableStateOf(false) }
+    // Where a drag along the progress bar would jump to; the time line shows it until the finger lifts.
+    var dragMs by remember { mutableStateOf<Long?>(null) }
     var transcriptOpen by remember { mutableStateOf(false) }
     // Which chapter and which line the sound is at. Derived, so what reads them is drawn again
     // when the answer changes, not every second as the position does.
@@ -211,7 +213,8 @@ fun EpisodePanel(
                     if (failed) {
                         stringResource(R.string.episode_failed)
                     } else {
-                        clockLine(positionMs, durationMs, finished, isThis)
+                        dragMs?.let { stringResource(R.string.episode_position_of, it.asClock(), durationMs.asClock()) }
+                            ?: clockLine(positionMs, durationMs, finished, isThis)
                     },
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
@@ -295,6 +298,17 @@ fun EpisodePanel(
                         },
                 )
             }
+        }
+
+        if (durationMs > 0L && !failed) {
+            EpisodeSeekBar(
+                positionMs = if (finished) durationMs else positionMs,
+                durationMs = durationMs,
+                description = stringResource(R.string.episode_seek_bar),
+                onDragAt = { dragMs = it },
+                onSeek = ::seekToMs,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
         }
 
         if (extras.hasChapters || extras.hasTranscript) {

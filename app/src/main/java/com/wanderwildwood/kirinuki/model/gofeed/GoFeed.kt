@@ -1,5 +1,7 @@
 package com.wanderwildwood.kirinuki.model.gofeed
 
+import com.squareup.moshi.Json
+
 /*
 	Title           string                   `json:"title,omitempty"`
 	Description     string                   `json:"description,omitempty"`
@@ -89,7 +91,8 @@ data class GoItem(
     val categories: List<String>?,
     val enclosures: List<GoEnclosure?>?,
     val dublinCoreExt: GoDublinCoreExtension?,
-    val iTunesExt: GoITunesItemExtension?,
+    // Go names it itunesExt; without the name Moshi never filled it and itunes:summary was lost.
+    @Json(name = "itunesExt") val iTunesExt: GoITunesItemExtension?,
     val extensions: GoExtensions?,
 )
 

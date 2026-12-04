@@ -135,4 +135,56 @@ class GoFeedExtensionsKtTest {
         assertEquals(MediaImage(url = imageUrl), item.feedThumbnail)
         assertEquals(ImageFromHTML(url = imageUrl), item.thumbnail)
     }
+
+    private fun itunesSummary(summary: String) =
+        GoITunesItemExtension(
+            author = null, block = null, duration = null, explicit = null, keywords = null,
+            subtitle = null, summary = summary, image = null, isClosedCaptioned = null,
+            episode = null, season = null, order = null, episodeType = null,
+        )
+
+    private val fullNotes =
+        "In this episode Ada Whitlock walks the ridge trail with Tomas Reyes. " +
+            "They talk about lichens, old stone walls, and why slow walks matter. " +
+            "Links: the trail map, the lichen guide, and last week's episode."
+
+    @Test
+    fun longItunesSummaryWinsOverShortDescription() {
+        val item =
+            KirinukiGoItem(
+                goItem = makeGoItem(description = "A walk on the ridge.", iTunesExt = itunesSummary(fullNotes)),
+                feedBaseUrl = baseUrl,
+                feedAuthor = null,
+            )
+        assertEquals(fullNotes, item.content)
+    }
+
+    @Test
+    fun longDescriptionWinsOverShortContentEncoded() {
+        val item =
+            KirinukiGoItem(
+                goItem = makeGoItem(content = "<p>A walk on the ridge.</p>", description = "<p>$fullNotes</p>"),
+                feedBaseUrl = baseUrl,
+                feedAuthor = null,
+            )
+        assertEquals("<p>$fullNotes</p>", item.content)
+    }
+
+    @Test
+    fun contentEncodedKeptWhenOthersAreOnlySlightlyLonger() {
+        val html = "<p><b>Ridge walk.</b> $fullNotes</p>"
+        val item =
+            KirinukiGoItem(
+                goItem = makeGoItem(content = html, description = "$fullNotes Thanks for listening."),
+                feedBaseUrl = baseUrl,
+                feedAuthor = null,
+            )
+        assertEquals(html, item.content)
+    }
+
+    @Test
+    fun noTextAtAllGivesEmptyContent() {
+        val item = KirinukiGoItem(goItem = makeGoItem(guid = "x"), feedBaseUrl = baseUrl, feedAuthor = null)
+        assertEquals("", item.content)
+    }
 }
