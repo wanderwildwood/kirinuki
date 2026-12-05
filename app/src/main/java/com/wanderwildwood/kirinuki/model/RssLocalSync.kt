@@ -445,8 +445,16 @@ class RssLocalSync(
             )
         val now = System.currentTimeMillis()
         val plan = planFetch(feedValidators.get(feedSql.id), url.toString(), fingerprint, now)
-        return okHttpClient
-            .fetchFeedBody(url, forceNetwork = forceNetwork, plan = plan, fingerprint = fingerprint, now = now)
+        val benchT0 = android.os.SystemClock.elapsedRealtime()
+        // Read off the single sync thread: a podcast feed is often several MB, and while one was
+        // being read here every other feed waited, so the two sync jobs fetched one at a time.
+        return withContext(Dispatchers.IO) {
+            okHttpClient.fetchFeedBody(url, forceNetwork = forceNetwork, plan = plan, fingerprint = fingerprint, now = now)
+        }
+            .also {
+                val size = (it.getOrNull() as? FeedBody.Changed)?.bytes?.size ?: -1
+                Log.i("KIRINUKI_BENCH", "fetch ${feedSql.id} ms=${android.os.SystemClock.elapsedRealtime() - benchT0} bytes=$size thread=${Thread.currentThread().name}")
+            }
             .onLeft { error ->
                 if (error is HttpError) {
                     error.retryAfterSeconds?.let { retryAfterSeconds ->
@@ -457,7 +465,12 @@ class RssLocalSync(
                 val taken: Either<FeedParserError, Taken> =
                     when (body) {
                         is FeedBody.Unchanged -> Taken(null, body.keep).right()
-                        is FeedBody.Changed -> feedParser.parseFeedBody(body.url, body.bytes).map { Taken(it, body.keep) }
+                        is FeedBody.Changed -> {
+                            val p0 = android.os.SystemClock.elapsedRealtime()
+                            withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, body.keep) }.also {
+                                Log.i("KIRINUKI_BENCH", "parse ${feedSql.id} ms=${android.os.SystemClock.elapsedRealtime() - p0}")
+                            }
+                        }
                     }
                 taken
             }
