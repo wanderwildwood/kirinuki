@@ -30,8 +30,8 @@ android {
 
     defaultConfig {
         applicationId = "com.wanderwildwood.kirinuki"
-        versionCode = 80
-        versionName = "0.6.29"
+        versionCode = 81
+        versionName = "0.6.30"
         // TLS1.3 is enabled in Android 10 (29) and above
         minSdk = 29
         targetSdk =

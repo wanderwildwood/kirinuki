@@ -271,6 +271,10 @@ private fun LazyListState.spread(): Spread? {
     val cut = rows.firstOrNull { it.offset + it.size > bottom } ?: return null
     // A row taller than the screen, read a screen at a time, has nothing whole above it.
     if (cut.offset <= 0) return null
+    // A row taller than the screen never fits whole on any page, so holding it back only left
+    // the page blank under the rows above it (show notes in one block opened on the title alone).
+    // It starts where it comes, and the line the foot cuts is covered as in any tall row.
+    if (cut.size > bottom) return null
     val whole = rows.filter { it.index < cut.index && it.offset >= 0 }
     // Nothing whole above it, but the foot of a row too tall for one screen is: the page
     // opens on what is left of that row, and the row that follows cannot be drawn half, or

@@ -187,4 +187,18 @@ class GoFeedExtensionsKtTest {
         val item = KirinukiGoItem(goItem = makeGoItem(guid = "x"), feedBaseUrl = baseUrl, feedAuthor = null)
         assertEquals("", item.content)
     }
+
+    @Test
+    fun plainTextNotesKeepTheirParagraphs() {
+        assertEquals(
+            "<p>Ada &amp; Tomas<br>walk on.</p><p>Two &gt; one</p>",
+            paragraphed("Ada & Tomas\nwalk on.\n\n  \nTwo > one\n"),
+        )
+    }
+
+    @Test
+    fun htmlAndSingleLineNotesAreLeftAsTheyCame() {
+        assertEquals("<p>One</p>\n<p>Two</p>", paragraphed("<p>One</p>\n<p>Two</p>"))
+        assertEquals("One line & more", paragraphed("One line & more"))
+    }
 }

@@ -56,7 +56,10 @@ internal fun readerForward(page: ReaderPage, step: () -> Float?): ReaderTurn {
         }
         // One row taller than the screen: through it a page at a time, from the first line the
         // foot cut where that is known, or else a screen.
-        cut.top <= 0 -> ReaderTurn.By(step()?.takeIf { it > 0f && it < bottom } ?: bottom.toFloat())
+        // The same for one that starts lower down: it is drawn from where it starts (see spread
+        // in ReaderColumn.kt), so the next page goes on from the line the foot cut.
+        cut.top <= 0 || cut.bottom - cut.top > bottom ->
+            ReaderTurn.By(step()?.takeIf { it > 0f && it < bottom } ?: bottom.toFloat())
         else -> ReaderTurn.To(cut.index)
     }
 }
@@ -64,15 +67,27 @@ internal fun readerForward(page: ReaderPage, step: () -> Float?): ReaderTurn {
 /**
  * Whether [page], opened at [from] on a turn back from [here], is the page a turn forward came
  * from: a turn forward from it lands on [here]. Through a row taller than the screen the step was
- * the line the foot cut, which is not known again until the page is drawn; there it is enough that
- * [here] is further into the same row by no more than a screen, the size and the text unchanged.
+ * the line the foot cut, which is not known again until the page is drawn; the trail keeps how far
+ * that turn went ([gap]). Without it (a trail brought back after the app was put away) it is
+ * enough that [here] is further into the same row by no more than a screen.
  */
-internal fun readerOpensExactly(page: ReaderPage, from: ReaderStart, here: ReaderStart): Boolean =
+internal fun readerOpensExactly(page: ReaderPage, from: ReaderStart, here: ReaderStart, gap: Int? = null): Boolean =
     when (val t = readerForward(page) { null }) {
         is ReaderTurn.To -> here == ReaderStart(t.index, 0)
-        is ReaderTurn.By -> here.index == from.index && here.offset > from.offset && here.offset - from.offset <= page.height
+        // Known: the turn went exactly as far down as it did then, measured on this page as it is
+        // now, so a row above that has since changed its height is caught. This is what lets a
+        // tall row that starts lower on the page, under the rows above it, be turned back to.
+        is ReaderTurn.By -> if (gap != null) {
+            readerGap(page, here) == gap
+        } else {
+            here.index == from.index && here.offset > from.offset && here.offset - from.offset <= page.height
+        }
         ReaderTurn.None -> false
     }
+
+/** How far down [page] [here] starts: the top of its row on the page and the offset into it. */
+internal fun readerGap(page: ReaderPage, here: ReaderStart): Int? =
+    page.rows.firstOrNull { it.index == here.index }?.let { it.top + here.offset }
 
 /**
  * The page starts the reader has shown going forward, one turn after another, the last being
@@ -82,13 +97,19 @@ internal fun readerOpensExactly(page: ReaderPage, from: ReaderStart, here: Reade
  */
 internal class ReaderTrail {
     private val starts = ArrayList<ReaderStart>()
+    // How far down the page before each start the turn to it went (see readerGap); null where not
+    // known. Kept beside the starts, not saved with them.
+    private val gaps = ArrayList<Int?>()
     private var width = 0
     private var height = 0
     private var rows = -1
 
     val size: Int get() = starts.size
 
-    fun clear() = starts.clear()
+    fun clear() {
+        starts.clear()
+        gaps.clear()
+    }
 
     /**
      * The list is laid out [w] by [h] with [count] rows. Another size (rotation, the bar or the
@@ -103,16 +124,25 @@ internal class ReaderTrail {
         rows = count
     }
 
-    /** A turn forward from [from] opened [to]. */
-    fun turnedOn(from: ReaderStart, to: ReaderStart) {
+    /** A turn forward from [from] opened [to], [gap] pixels down the page it was on. */
+    fun turnedOn(from: ReaderStart, to: ReaderStart, gap: Int? = null) {
         if (from == to) return
         if (starts.lastOrNull() != from) {
-            starts.clear()
+            clear()
             starts.add(from)
+            gaps.add(null)
         }
         starts.add(to)
-        while (starts.size > MOST) starts.removeAt(0)
+        gaps.add(gap)
+        while (starts.size > MOST) {
+            starts.removeAt(0)
+            gaps.removeAt(0)
+        }
     }
+
+    /** How far down the page a turn back opens the turn forward to [here] went, if known. */
+    fun gapTo(here: ReaderStart): Int? =
+        if (starts.size >= 2 && starts[starts.size - 1] == here) gaps[gaps.size - 1] else null
 
     /** Where a turn back from [here] opens, or null when the trail does not reach here. */
     fun back(here: ReaderStart): ReaderStart? {
@@ -124,6 +154,8 @@ internal class ReaderTrail {
     fun turnedBack(at: ReaderStart) {
         if (starts.size < 2 || (at.index == 0 && at.offset == 0)) return clear()
         starts.removeAt(starts.size - 1)
+        gaps.removeAt(gaps.size - 1)
+        if (starts[starts.size - 1] != at) gaps[gaps.size - 1] = null
         starts[starts.size - 1] = at
     }
 
@@ -132,7 +164,12 @@ internal class ReaderTrail {
      * ([readerLineSettle]). The trail goes on from where it now opens.
      */
     fun moved(from: ReaderStart, to: ReaderStart) {
-        if (from != to && starts.lastOrNull() == from) starts[starts.size - 1] = to
+        if (from != to && starts.lastOrNull() == from) {
+            starts[starts.size - 1] = to
+            // Within one row the turn to it went that much further; across rows it is not known.
+            val gap = gaps[gaps.size - 1]
+            gaps[gaps.size - 1] = if (gap != null && to.index == from.index) gap + to.offset - from.offset else null
+        }
     }
 
     /** The size, then two numbers a start, for the screen's saved state. */
@@ -157,6 +194,7 @@ internal class ReaderTrail {
             trail.rows = saved[2]
             for (i in 0 until minOf((saved.size - 3) / 2, MOST)) {
                 trail.starts.add(ReaderStart(saved[3 + 2 * i], saved[4 + 2 * i]))
+                trail.gaps.add(null)
             }
         }
 
@@ -190,12 +228,14 @@ internal inline fun readerForwardOn(
     byPixels: (px: Float) -> Unit,
 ) {
     val from = here()
-    when (val t = readerForward(page(), step)) {
+    val before = page()
+    when (val t = readerForward(before, step)) {
         is ReaderTurn.To -> toRow(t.index, 0)
         is ReaderTurn.By -> byPixels(t.px)
         ReaderTurn.None -> return
     }
-    trail?.turnedOn(from, here())
+    val to = here()
+    trail?.turnedOn(from, to, readerGap(before, to))
 }
 
 /**
@@ -216,10 +256,11 @@ internal inline fun readerBackOn(
     }
     if (trail != null) {
         val back = trail.back(now)
+        val gap = trail.gapTo(now)
         if (back != null) {
             toRow(back.index, back.offset)
             val opened = here()
-            if (opened == back && readerOpensExactly(page(), opened, now)) {
+            if (opened == back && readerOpensExactly(page(), opened, now, gap)) {
                 trail.turnedBack(opened)
                 return
             }

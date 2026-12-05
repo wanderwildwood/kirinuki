@@ -61,7 +61,9 @@ class ReaderTrailTest {
                 if (line <= 0) continue
                 val k = floor((height - r.top).toDouble() / line).toInt()
                 val start = r.top + k * line
-                if (start < height && start + line > height + 1 && start < r.bottom) {
+                // Whole lines only: the few pixels a row may have under its last line are not one.
+                val lastLineEnd = r.top + rows[r.index].size / line * line
+                if (start < height && start + line > height + 1 && start < lastLineEnd) {
                     if (best == null || start < best) best = start.toFloat()
                 }
             }
@@ -328,5 +330,21 @@ class ReaderTrailTest {
         assertTrue(ReaderTrail.of(list) === arriving)
         ReaderTrail.detach(list, arriving)
         assertNull(ReaderTrail.of(list))
+    }
+
+    // Show notes in one block: the title, then a row taller than the screen. It is drawn from
+    // where it starts, so the next page goes on through it, not to its start.
+    @Test
+    fun tallRowUnderTheTitleIsReadOnFromTheCut() {
+        val page = ReaderPage(listOf(ReaderRow(0, 0, 60), ReaderRow(1, 70, 2500)), height = 800, count = 2)
+        assertEquals(ReaderTurn.By(760f), readerForward(page) { 760f })
+        assertEquals(ReaderTurn.By(800f), readerForward(page) { null })
+    }
+
+    // A row that would fit on a page of its own still waits for the next page.
+    @Test
+    fun rowThatFitsOnAPageWaitsForIt() {
+        val page = ReaderPage(listOf(ReaderRow(0, 0, 60), ReaderRow(1, 300, 900)), height = 800, count = 3)
+        assertEquals(ReaderTurn.To(1), readerForward(page) { 760f })
     }
 }
