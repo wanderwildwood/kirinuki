@@ -11,6 +11,7 @@ import android.app.Application
 import com.wanderwildwood.kirinuki.model.DownloadedArticles
 import com.wanderwildwood.kirinuki.model.FeedListItem
 import com.wanderwildwood.kirinuki.podcast.EpisodeStore
+import com.wanderwildwood.kirinuki.podcast.StartedEpisode
 import com.wanderwildwood.kirinuki.util.FilePathProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +45,19 @@ class ArticleListViewModel(
     suspend fun onPhoneIds(): Set<Long> =
         withContext(Dispatchers.IO) {
             EpisodeStore(app).keptIds() + DownloadedArticles.ids(filePathProvider.fullArticleDir)
+        }
+
+    /**
+     * Where each started episode was left, by item id, for the place on its row. The same
+     * episodes as the main page's Continue section: one finished, marked played, blocked or
+     * deleted is left out. Read from the episode store, so asked again like [onPhoneIds].
+     */
+    suspend fun startedPlaces(): Map<Long, StartedEpisode> =
+        withContext(Dispatchers.IO) {
+            val started = EpisodeStore(app).started()
+            if (started.isEmpty()) return@withContext emptyMap()
+            val still = repository.getEpisodesToContinue(started.map { it.itemId }).map { it.id }.toSet()
+            started.filter { it.itemId in still }.associateBy { it.itemId }
         }
 
     val screenTitle = repository.getScreenTitleForCurrentFeedOrTag()

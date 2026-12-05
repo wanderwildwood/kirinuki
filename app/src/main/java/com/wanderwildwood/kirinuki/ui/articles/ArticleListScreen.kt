@@ -39,6 +39,8 @@ import com.wanderwildwood.kirinuki.R
 import com.wanderwildwood.kirinuki.archmodel.FeedType
 import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 import com.wanderwildwood.kirinuki.model.FeedListItem
+import com.wanderwildwood.kirinuki.podcast.StartedEpisode
+import com.wanderwildwood.kirinuki.podcast.clockText
 import com.wanderwildwood.kirinuki.ui.compose.components.BarIcon
 import com.wanderwildwood.kirinuki.ui.compose.theme.Icons
 
@@ -70,6 +72,8 @@ fun ArticleListScreen(
     var resumes by remember { mutableIntStateOf(0) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumes++ }
     val onPhone by produceState(emptySet<Long>(), items.itemCount, resumes) { value = viewModel.onPhoneIds() }
+    // Where a started episode was left, so a show's list says which ones are under way.
+    val places by produceState(emptyMap<Long, StartedEpisode>(), items.itemCount, resumes) { value = viewModel.startedPlaces() }
 
     // One feed open: the bar above the list already says whose these are, and the name
     // under every title is that same word again, once per row. A tag and the two lists
@@ -189,6 +193,7 @@ fun ArticleListScreen(
                         item = item,
                         showFeedName = showFeedName,
                         onPhone = item.id in onPhone,
+                        place = places[item.id],
                         onClick = {
                             viewModel.open(item.id)
                             viewModel.markAsOpened(item.id)
@@ -208,6 +213,7 @@ private fun ArticleRow(
     item: FeedListItem,
     showFeedName: Boolean,
     onPhone: Boolean,
+    place: StartedEpisode?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -236,6 +242,18 @@ private fun ArticleRow(
             }
             TextMMD(text = item.pubDate, maxLines = 1)
             // Plain words, the way the rest of the row is: it works with the radio off.
+            // Started and not finished: how far in, as the Continue section says it.
+            if (place != null) {
+                TextMMD(
+                    text =
+                        if (place.durationMs > 0L) {
+                            stringResource(R.string.episode_position_of, clockText(place.positionMs), clockText(place.durationMs))
+                        } else {
+                            clockText(place.positionMs)
+                        },
+                    maxLines = 1,
+                )
+            }
             if (onPhone) {
                 TextMMD(text = stringResource(R.string.on_phone_mark), maxLines = 1)
             }
