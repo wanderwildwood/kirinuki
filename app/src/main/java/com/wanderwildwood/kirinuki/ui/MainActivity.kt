@@ -329,7 +329,7 @@ class MainActivity : DIAwareComponentActivity() {
             OpmlImportResultDialog(result = result, onDismiss = { importResult = null })
         }
         val importLauncher =
-            rememberLauncherForActivityResult(FilesOpenDocument(writable = false)) { uri ->
+            rememberLauncherForActivityResult(FilesGetContent()) { uri ->
                 uri ?: return@rememberLauncherForActivityResult
                 lifecycleScope.launch {
                     importResult = importOpml(di, uri)
@@ -404,7 +404,7 @@ class MainActivity : DIAwareComponentActivity() {
                 val viewModel: SettingsViewModel = entry.diAwareViewModel()
                 SettingsScreen(
                     onBack = { navController.popBackStack() },
-                    onImportOpml = { importLauncher.launch(arrayOf("*/*")) },
+                    onImportOpml = { importLauncher.launch("*/*") },
                     onExportOpml = { exportLauncher.launch("kirinuki-${LocalDate.now()}.opml") },
                     onServerSync = { navController.navigate(Route.SERVER_SYNC) },
                     viewModel = viewModel,
