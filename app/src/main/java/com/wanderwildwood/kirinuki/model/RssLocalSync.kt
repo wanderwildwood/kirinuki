@@ -40,6 +40,7 @@ import com.wanderwildwood.kirinuki.util.sloppyLinkToStrictURLNoThrows
 import com.wanderwildwood.kirinuki.util.urlHasNoAuthParams
 import com.wanderwildwood.kirinuki.util.urlHasNoQueryParams
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
@@ -215,7 +216,7 @@ class RssLocalSync(
                         val jobs =
                             (0 until concurrentJobs)
                                 .map { jobIndex ->
-                                    launch {
+                                    launch(Job(null)) {
                                         feedsToFetch
                                             .asSequence()
                                             .filterIndexed { index, _ ->
