@@ -6,6 +6,7 @@ import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.PersistableBundle
 import android.util.Log
@@ -105,12 +106,6 @@ internal fun requestRssSync(
     request: SyncRequest,
 ) {
     val context: Application by di.instance()
-    val jobScheduler: JobScheduler? = context.getSystemService()
-
-    if (jobScheduler == null) {
-        Log.e(RssSyncJob.LOG_TAG, "JobScheduler not available")
-        return
-    }
 
     if (!RssSyncRequests.offer(request)) {
         Log.i(RssSyncJob.LOG_TAG, "A sync is running; this one waits for it to end")
@@ -118,8 +113,19 @@ internal fun requestRssSync(
     }
 
     // Scheduling again under the same id replaces what is waiting there, so it takes in what that asked for.
-    val pending = jobScheduler.getMyPendingJob(BackgroundJobId.RSS_SYNC.jobId)?.extras?.let(::syncRequestOf)
-    scheduleRssSync(di, jobScheduler, mergedRequest(pending, request))
+    val pending = context.getSystemService<JobScheduler>()?.getMyPendingJob(BackgroundJobId.RSS_SYNC.jobId)?.extras?.let(::syncRequestOf)
+    val merged = mergedRequest(pending, request)
+
+    // Use foreground service instead of JobScheduler to avoid cancellation timeouts
+    val intent = Intent(context, KirinukiSyncService::class.java).apply {
+        putExtra(ARG_FEED_ID, merged.feedId)
+        putExtra(ARG_FEED_TAG, merged.feedTag)
+        putExtra(ARG_FORCE_NETWORK, merged.forceNetwork)
+        putExtra(MIN_FEED_AGE_MINUTES, 5)
+        putExtra(ARG_STALE_BEFORE, merged.staleBefore)
+        putExtra(ARG_FOLLOWS, merged.follows)
+    }
+    context.startForegroundService(intent)
 }
 
 internal fun syncRequestOf(extras: PersistableBundle): SyncRequest =

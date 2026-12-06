@@ -239,5 +239,9 @@
       android:name=".background.KirinukiJobService"
       android:permission="android.permission.BIND_JOB_SERVICE" />
 
+    <service
+      android:name=".background.KirinukiSyncService"
+      android:foregroundServiceType="dataSync" />
+
   </application>
 </manifest>
