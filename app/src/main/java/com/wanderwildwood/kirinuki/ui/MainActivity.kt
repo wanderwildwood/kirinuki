@@ -23,7 +23,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.wanderwildwood.kirinuki.background.runOnceRssSync
 import com.wanderwildwood.kirinuki.background.schedulePeriodicOrphanedFilesCleanup
 import com.wanderwildwood.kirinuki.base.DIAwareComponentActivity
 import com.wanderwildwood.kirinuki.base.diAwareViewModel
@@ -182,7 +181,7 @@ class MainActivity : DIAwareComponentActivity() {
         lifecycleScope.launch {
             if (mainActivityViewModel.shouldSyncOnResume) {
                 if (mainActivityViewModel.isOkToSyncAutomatically()) {
-                    runOnceRssSync(di = di, forceNetwork = false, triggeredByUser = false)
+                    mainActivityViewModel.runForegroundSync()
                 }
             }
         }

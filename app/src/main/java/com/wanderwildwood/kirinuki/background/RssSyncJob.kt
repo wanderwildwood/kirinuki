@@ -35,7 +35,7 @@ const val ARG_FOLLOWS = "follows"
 /** Whether the reader asked for this sync, so a pass merged into it keeps that. */
 const val ARG_USER_INITIATED = "user_initiated"
 
-private const val MIN_FEED_AGE_MINUTES = "min_feed_age_minutes"
+internal const val MIN_FEED_AGE_MINUTES = "min_feed_age_minutes"
 
 class RssSyncJob(
     private val context: Context,

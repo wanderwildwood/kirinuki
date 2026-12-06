@@ -56,14 +56,14 @@ class GeminiTlsIsolationTest {
     fun `the app's ordinary client refuses a certificate no authority signed`() {
         val server = serverWith(selfSigned)
         server.enqueue(MockResponse().setBody("should never be read"))
-        server.start(InetAddress.getByName("localhost"), 0)
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
 
         // The app's client, made by the same builder and with the same certificate setting that
         // KirinukiApplication uses (it trusted every certificate until 0.6.16).
         val client = com.nononsenseapps.jsonfeed.cachingHttpClient(trustAllCerts = false)
 
         assertFailsWith<SSLHandshakeException> {
-            client.newCall(Request.Builder().url(server.url("/")).build()).execute()
+            client.newCall(Request.Builder().url("https://127.0.0.1:${server.port}/").build()).execute()
         }
 
         server.shutdown()
@@ -72,7 +72,7 @@ class GeminiTlsIsolationTest {
     @Test
     fun `the gemini trust manager accepts that same certificate, and pins it`() {
         val server = serverWith(selfSigned)
-        server.start(InetAddress.getByName("localhost"), 0)
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
 
         val knownHosts = KnownHosts(tmp.newFile())
         val context =
@@ -81,7 +81,7 @@ class GeminiTlsIsolationTest {
             }
 
         val socket =
-            context.socketFactory.createSocket("localhost", server.port) as SSLSocket
+            context.socketFactory.createSocket("127.0.0.1", server.port) as SSLSocket
         socket.soTimeout = 5_000
         socket.startHandshake()
         socket.close()
@@ -101,12 +101,12 @@ class GeminiTlsIsolationTest {
         val knownHosts = KnownHosts(tmp.newFile())
 
         val first = serverWith(selfSigned)
-        first.start(InetAddress.getByName("localhost"), 0)
+        first.start(InetAddress.getByName("127.0.0.1"), 0)
         SSLContext
             .getInstance("TLS")
             .apply { init(null, arrayOf(TrustOnFirstUse("localhost", knownHosts)), null) }
             .socketFactory
-            .createSocket("localhost", first.port)
+            .createSocket("127.0.0.1", first.port)
             .let { it as SSLSocket }
             .apply {
                 soTimeout = 5_000
@@ -123,7 +123,7 @@ class GeminiTlsIsolationTest {
                 .addSubjectAlternativeName("localhost")
                 .build()
         val second = serverWith(impostor)
-        second.start(InetAddress.getByName("localhost"), 0)
+        second.start(InetAddress.getByName("127.0.0.1"), 0)
 
         val refused =
             assertFailsWith<SSLHandshakeException> {
@@ -131,7 +131,7 @@ class GeminiTlsIsolationTest {
                     .getInstance("TLS")
                     .apply { init(null, arrayOf(TrustOnFirstUse("localhost", knownHosts)), null) }
                     .socketFactory
-                    .createSocket("localhost", second.port)
+                    .createSocket("127.0.0.1", second.port)
                     .let { it as SSLSocket }
                     .apply {
                         soTimeout = 5_000
@@ -152,10 +152,10 @@ class GeminiTlsIsolationTest {
     fun `the client builder checks certificates unless told otherwise`() {
         val server = serverWith(selfSigned)
         server.enqueue(MockResponse().setBody("should never be read"))
-        server.start(InetAddress.getByName("localhost"), 0)
+        server.start(InetAddress.getByName("127.0.0.1"), 0)
         val client = com.nononsenseapps.jsonfeed.cachingHttpClient()
         assertFailsWith<SSLHandshakeException> {
-            client.newCall(Request.Builder().url(server.url("/")).build()).execute()
+            client.newCall(Request.Builder().url("https://127.0.0.1:${server.port}/").build()).execute()
         }
         server.shutdown()
     }

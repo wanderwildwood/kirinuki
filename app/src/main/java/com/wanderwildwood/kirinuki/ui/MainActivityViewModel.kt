@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.wanderwildwood.kirinuki.archmodel.Repository
 import com.wanderwildwood.kirinuki.base.DIAwareViewModel
+import com.wanderwildwood.kirinuki.model.RssLocalSync
 import com.wanderwildwood.kirinuki.util.currentlyCharging
 import com.wanderwildwood.kirinuki.util.currentlyConnected
 import com.wanderwildwood.kirinuki.util.currentlyUnmetered
@@ -26,6 +27,7 @@ class MainActivityViewModel(
 ) : DIAwareViewModel(di) {
     private val repository: Repository by instance()
     private val context: Application by instance()
+    private val rssLocalSync: RssLocalSync by instance()
 
     private val _scrollCommand = MutableSharedFlow<ScrollDirection>()
     val scrollCommand: SharedFlow<ScrollDirection> = _scrollCommand.asSharedFlow()
@@ -55,4 +57,9 @@ class MainActivityViewModel(
         currentlyConnected(context) &&
             (!repository.syncOnlyWhenCharging.value || currentlyCharging(context)) &&
             (!repository.syncOnlyOnWifi.value || currentlyUnmetered(context))
+
+    fun runForegroundSync() =
+        viewModelScope.launch {
+            rssLocalSync.syncFeeds(forceNetwork = false)
+        }
 }

@@ -43,6 +43,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.joinAll
@@ -209,37 +212,27 @@ class RssLocalSync(
 
                         logDebug(LOG_TAG, "Syncing ${feedsToFetch.size} feeds")
 
-                        // These coroutines are concurrent but on a single thread,
-                        // so they are not truly parallel by design to ensure
-                        // IO waits are minimized
-                        val concurrentJobs = 2
-                        val jobs =
-                            (0 until concurrentJobs)
-                                .map { jobIndex ->
-                                    launch(Job(null)) {
-                                        feedsToFetch
-                                            .asSequence()
-                                            .filterIndexed { index, _ ->
-                                                index % concurrentJobs == jobIndex
-                                            }.forEach { feed ->
-                                                val fetchFailure =
-                                                    handleFeed(
-                                                        feed = feed,
-                                                        maxFeedItemCount = maxFeedItemCount,
-                                                        forceNetwork = forceNetwork,
-                                                        downloadTime = downloadTime,
-                                                    )
-                                                if (fetchFailure != null) {
-                                                    failed.incrementAndGet()
-                                                    failedTitles.add(feed.displayTitle)
-                                                    failures.add(fetchFailure.copy(title = feed.displayTitle, feedId = feed.id))
-                                                }
-                                                repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
-                                            }
+                        // Fetch feeds concurrently with coroutineScope + async (foreground style).
+                        // Each feed runs independently; a failure in one does not cancel the others.
+                        coroutineScope {
+                            feedsToFetch.map { feed ->
+                                async {
+                                    val fetchFailure =
+                                        handleFeed(
+                                            feed = feed,
+                                            maxFeedItemCount = maxFeedItemCount,
+                                            forceNetwork = forceNetwork,
+                                            downloadTime = downloadTime,
+                                        )
+                                    if (fetchFailure != null) {
+                                        failed.incrementAndGet()
+                                        failedTitles.add(feed.displayTitle)
+                                        failures.add(fetchFailure.copy(title = feed.displayTitle, feedId = feed.id))
                                     }
+                                    repository.setSyncProgress(SyncProgress(done.incrementAndGet(), tried.get()))
                                 }
-
-                        jobs.joinAll()
+                            }.awaitAll()
+                        }
 
                         try {
                             repository.applyRemoteReadMarks()

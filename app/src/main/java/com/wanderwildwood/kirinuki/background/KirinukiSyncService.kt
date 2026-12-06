@@ -9,6 +9,8 @@ import androidx.core.app.NotificationManagerCompat
 import com.wanderwildwood.kirinuki.archmodel.Repository
 import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 import com.wanderwildwood.kirinuki.model.RssLocalSync
+import com.wanderwildwood.kirinuki.ui.ARG_FEED_ID
+import com.wanderwildwood.kirinuki.ui.ARG_FEED_TAG
 import com.wanderwildwood.kirinuki.util.logDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
