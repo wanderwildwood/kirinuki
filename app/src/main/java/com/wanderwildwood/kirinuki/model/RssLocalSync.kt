@@ -389,13 +389,20 @@ class RssLocalSync(
     private class Taken(
         val parsed: ParsedFeed?,
         val keep: FeedValidator?,
-        val body: FeedBody.Changed? = null,
+        var body: FeedBody.Changed? = null,
     )
 
-    /** [taken] with its body parsed, if it came with one still to parse. */
+    /**
+     * [taken] with its body parsed, if it came with one still to parse. The body is let go of as the
+     * parser takes it: a large podcast's body is many megabytes, and it is not needed again.
+     */
     private suspend fun read(taken: Taken): Either<FeedParserError, Taken> {
-        val body = taken.body ?: return taken.right()
-        return withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, taken.keep) }
+        val url = taken.body?.url ?: return taken.right()
+        var bytes: ByteArray? = taken.body?.bytes
+        taken.body = null
+        return withContext(Dispatchers.Default) {
+            feedParser.parseFeedBodyOnce(url) { checkNotNull(bytes).also { bytes = null } }
+        }.map { Taken(it, taken.keep) }
     }
 
     /**

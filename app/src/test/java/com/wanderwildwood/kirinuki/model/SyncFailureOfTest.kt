@@ -55,6 +55,15 @@ class SyncFailureOfTest {
     }
 
     @Test
+    fun aFeedThatRanOutOfMemoryIsTooLargeNotUnreadable() {
+        assertEquals(FailKind.TOO_LARGE, syncFailureOf(RSSParseError(OutOfMemoryError("Failed to allocate"), url)).kind)
+        assertEquals(
+            FailKind.TOO_LARGE,
+            syncFailureOf(RSSParseError(RuntimeException("parse", OutOfMemoryError("Failed to allocate")), url)).kind,
+        )
+    }
+
+    @Test
     fun theServersAnswerKeepsItsCode() {
         val failure = syncFailureOf(HttpError(url, code = 404, message = "Not Found", retryAfterSeconds = null))
         assertEquals(FailKind.SERVER_ANSWERED, failure.kind)

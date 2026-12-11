@@ -271,7 +271,33 @@ class FeedParser(
     private fun parseFeedBytes(
         url: URL,
         body: ByteArray,
-    ): ParsedFeed? = goFeedAdapter.parseBody(body)?.asFeed(url)
+    ): ParsedFeed? = parseFeedBytesOnce(url) { body }
+
+    /**
+     * The feed in the body [take] hands over, asked for once. A caller that lets go of its own
+     * hold on the body lets it be freed as soon as the parser has it, before the feed is built.
+     * Each item is made into an article as it is read, so the parser's whole list of items never
+     * stands in memory beside the articles: a podcast of thousands of episodes needs about one
+     * copy of itself, not three.
+     */
+    private fun parseFeedBytesOnce(
+        url: URL,
+        take: () -> ByteArray,
+    ): ParsedFeed? = goFeedAdapter.parseBody(take) { KirinukiGoItem(it, null, url).asParsedArticle() }?.asParsedFeed(url)
+
+    /** As [parseFeedBody], with the body handed over once by [take] (see [parseFeedBytesOnce]). */
+    internal fun parseFeedBodyOnce(
+        url: URL,
+        take: () -> ByteArray,
+    ): Either<FeedParserError, ParsedFeed> =
+        Either.catching(
+            onCatch = { t ->
+                RSSParseError(url = url.toString(), throwable = t)
+            },
+        ) {
+            parseFeedBytesOnce(url, take)
+                ?: throw NullPointerException("Parsed feed is null")
+        }
 
     /**
      * Takes body as bytes to handle encoding correctly
@@ -318,7 +344,24 @@ class FeedParser(
     }
 }
 
-private fun GoFeed.asFeed(url: URL): ParsedFeed =
+/** The feed in the Go parser's [json], read as [FeedParser] reads it (for tests: no native parser). */
+@VisibleForTesting
+internal fun GoFeedAdapter.parsedFeedOfJson(
+    url: URL,
+    json: ByteArray,
+): ParsedFeed? = feedOfJson(json) { KirinukiGoItem(it, null, url).asParsedArticle() }?.asParsedFeed(url)
+
+/** The feed and its articles; the feed's author stands in for an item's own, as it always has. */
+private fun Pair<GoFeed, List<ParsedArticle>?>.asParsedFeed(url: URL): ParsedFeed {
+    val (feed, items) = this
+    val feedAuthor = feed.author?.asParsedAuthor()
+    return feed.asFeed(url, items?.map { if (it.author == null && feedAuthor != null) it.copy(author = feedAuthor) else it })
+}
+
+private fun GoFeed.asFeed(
+    url: URL,
+    articles: List<ParsedArticle>?,
+): ParsedFeed =
     ParsedFeed(
         title = title,
         home_page_url = link?.let { relativeLinkIntoAbsolute(url, it) },
@@ -333,7 +376,7 @@ private fun GoFeed.asFeed(url: URL): ParsedFeed =
         favicon = null,
         author = author?.asParsedAuthor(),
         expired = null,
-        items = items?.mapNotNull { it?.let { KirinukiGoItem(it, author, url).asParsedArticle() } },
+        items = articles,
     )
 
 private fun KirinukiGoItem.asParsedArticle() =
@@ -720,14 +763,15 @@ fun syncFailureOf(error: FeedParserError): com.wanderwildwood.kirinuki.archmodel
 /**
  * The kind of network fault [t] (or what caused it) was, or null if it was none. A connection
  * that never opened is NO_CONNECTION; one that went quiet too long, TIMED_OUT; one that opened
- * and then stopped, BROKE_OFF; a body over the limit, TOO_LARGE.
+ * and then stopped, BROKE_OFF; a body over the limit, TOO_LARGE. A feed that ran the app out of
+ * memory while it was read is TOO_LARGE as well: too large for this phone, not unreadable.
  */
 internal fun failKindOfIo(t: Throwable): FailKind? {
     var cause: Throwable? = t
     var depth = 0
     while (cause != null && depth < 8) {
         when (cause) {
-            is FeedTooLargeException -> return FailKind.TOO_LARGE
+            is FeedTooLargeException, is OutOfMemoryError -> return FailKind.TOO_LARGE
             is java.net.SocketTimeoutException -> return FailKind.TIMED_OUT
             // OkHttp's whole-call timeout.
             is java.io.InterruptedIOException -> if (cause.message == "timeout") return FailKind.TIMED_OUT
