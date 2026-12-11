@@ -52,6 +52,8 @@ import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -214,16 +216,22 @@ class RssLocalSync(
 
                         // Fetch feeds concurrently with coroutineScope + async (foreground style).
                         // Each feed runs independently; a failure in one does not cancel the others.
+                        // At most MAX_CONCURRENT_FETCHES at a time: the fetch is a blocking OkHttp
+                        // call, so OkHttp's own per-host limit does not hold, and forty podcasts on
+                        // one host all at once time out or get turned away.
+                        val fetchSlots = Semaphore(MAX_CONCURRENT_FETCHES)
                         coroutineScope {
                             feedsToFetch.map { feed ->
                                 async {
                                     val fetchFailure =
-                                        handleFeed(
-                                            feed = feed,
-                                            maxFeedItemCount = maxFeedItemCount,
-                                            forceNetwork = forceNetwork,
-                                            downloadTime = downloadTime,
-                                        )
+                                        fetchSlots.withPermit {
+                                            handleFeed(
+                                                feed = feed,
+                                                maxFeedItemCount = maxFeedItemCount,
+                                                forceNetwork = forceNetwork,
+                                                downloadTime = downloadTime,
+                                            )
+                                        }
                                     if (fetchFailure != null) {
                                         failed.incrementAndGet()
                                         failedTitles.add(feed.displayTitle)
@@ -439,16 +447,11 @@ class RssLocalSync(
             )
         val now = System.currentTimeMillis()
         val plan = planFetch(feedValidators.get(feedSql.id), url.toString(), fingerprint, now)
-        val benchT0 = android.os.SystemClock.elapsedRealtime()
         // Read off the single sync thread: a podcast feed is often several MB, and while one was
         // being read here every other feed waited, so the two sync jobs fetched one at a time.
         return withContext(Dispatchers.IO) {
             okHttpClient.fetchFeedBody(url, forceNetwork = forceNetwork, plan = plan, fingerprint = fingerprint, now = now)
         }
-            .also {
-                val size = (it.getOrNull() as? FeedBody.Changed)?.bytes?.size ?: -1
-                Log.i("KIRINUKI_BENCH", "fetch ${feedSql.id} ms=${android.os.SystemClock.elapsedRealtime() - benchT0} bytes=$size thread=${Thread.currentThread().name}")
-            }
             .onLeft { error ->
                 if (error is HttpError) {
                     error.retryAfterSeconds?.let { retryAfterSeconds ->
@@ -459,12 +462,8 @@ class RssLocalSync(
                 val taken: Either<FeedParserError, Taken> =
                     when (body) {
                         is FeedBody.Unchanged -> Taken(null, body.keep).right()
-                        is FeedBody.Changed -> {
-                            val p0 = android.os.SystemClock.elapsedRealtime()
-                            withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, body.keep) }.also {
-                                Log.i("KIRINUKI_BENCH", "parse ${feedSql.id} ms=${android.os.SystemClock.elapsedRealtime() - p0}")
-                            }
-                        }
+                        is FeedBody.Changed ->
+                            withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, body.keep) }
                     }
                 taken
             }
@@ -888,6 +887,9 @@ class RssLocalSync(
 
     companion object {
         private const val LOG_TAG = "KIRINUKI_RSS_LOCAL_SYNC"
+
+        // How many feeds are fetched at once in one sync.
+        private const val MAX_CONCURRENT_FETCHES = 4
 
         /** Failures of the body itself, after which nothing kept from an earlier body is trusted. */
         private val BODY_FAILURES = setOf(FailKind.NOT_A_FEED, FailKind.BROKE_OFF, FailKind.TOO_LARGE, FailKind.OTHER)
