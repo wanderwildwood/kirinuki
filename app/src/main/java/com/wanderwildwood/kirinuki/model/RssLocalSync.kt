@@ -95,6 +95,9 @@ class RssLocalSync(
     private val feedFailures: com.wanderwildwood.kirinuki.archmodel.FeedFailures by instance()
     private val feedValidators: com.wanderwildwood.kirinuki.archmodel.FeedValidators by instance()
 
+    // Held while one fetched feed is parsed and stored (see syncFeed).
+    private val takeIn = Mutex()
+
     suspend fun syncFeeds(
         feedId: Long = ID_UNSET,
         feedTag: String = "",
@@ -379,11 +382,21 @@ class RssLocalSync(
             else -> fetchOverHttp(feedSql, url, forceNetwork, maxFeedItemCount)
         }
 
-    /** A feed fetched: [parsed] to take in, or null when nothing has changed since it last was. [keep] is kept once it has been. */
+    /**
+     * A feed fetched: [parsed] to take in, or null when nothing has changed since it last was. [keep] is kept once it has been.
+     * [body] is a feed read over HTTP and not parsed yet: that is done in [read], one feed at a time.
+     */
     private class Taken(
         val parsed: ParsedFeed?,
         val keep: FeedValidator?,
+        val body: FeedBody.Changed? = null,
     )
+
+    /** [taken] with its body parsed, if it came with one still to parse. */
+    private suspend fun read(taken: Taken): Either<FeedParserError, Taken> {
+        val body = taken.body ?: return taken.right()
+        return withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, taken.keep) }
+    }
 
     /**
      * A phlog is a gopher menu whose text-file lines carry dates, read the way a gemlog is.
@@ -458,14 +471,11 @@ class RssLocalSync(
                         logDebug(LOG_TAG, "$url, Retry after: $retryAfterSeconds")
                     }
                 }
-            }.flatMap { body ->
-                val taken: Either<FeedParserError, Taken> =
-                    when (body) {
-                        is FeedBody.Unchanged -> Taken(null, body.keep).right()
-                        is FeedBody.Changed ->
-                            withContext(Dispatchers.Default) { feedParser.parseFeedBody(body.url, body.bytes) }.map { Taken(it, body.keep) }
-                    }
-                taken
+            }.map { body ->
+                when (body) {
+                    is FeedBody.Unchanged -> Taken(null, body.keep)
+                    is FeedBody.Changed -> Taken(null, body.keep, body = body)
+                }
             }
     }
 
@@ -585,232 +595,239 @@ class RssLocalSync(
 
         logDebug(LOG_TAG, "Fetching ${feedSql.displayTitle}")
 
-        return fetchFeed(feedSql, url, forceNetwork, maxFeedItemCount)
-            .onLeft {
-                // Nothing was parsed, nothing to do. lastSync time has already been updated
-            }.flatMap { taken ->
-                // Nothing new since the body was last taken in: fetched, and nothing to do. Its
-                // articles, their files and the feed stay as they are.
-                val feed =
-                    taken.parsed ?: run {
-                        taken.keep?.let { feedValidators.put(feedSql.id, it) }
-                        logDebug(LOG_TAG, "Unchanged: ${feedSql.displayTitle}")
-                        return@flatMap Unit.right()
-                    }
-                Either.catching(
-                    onCatch = { t ->
-                        FetchError(url = url.toString(), throwable = t)
-                    },
-                ) {
-                    val items = feed.items
-                    val uniqueIdCount = items?.map { it.id }?.toSet()?.size
-                    // This can only detect between items present in one feed. See NIXOS
-                    val isNotUniqueIds = uniqueIdCount != items?.size
+        val fetched = fetchFeed(feedSql, url, forceNetwork, maxFeedItemCount)
+        // Fetched side by side, but parsed and stored one feed at a time. Four large podcast feeds
+        // parsed at once ran out of memory (the app was stopped mid-sync, or the feeds came back
+        // empty) and took more processor time than parsing them one after the other.
+        return takeIn.withLock {
+            fetched
+                .flatMap { read(it) }
+                .onLeft {
+                    // Nothing was parsed, nothing to do. lastSync time has already been updated
+                }.flatMap { taken ->
+                    // Nothing new since the body was last taken in: fetched, and nothing to do. Its
+                    // articles, their files and the feed stay as they are.
+                    val feed =
+                        taken.parsed ?: run {
+                            taken.keep?.let { feedValidators.put(feedSql.id, it) }
+                            logDebug(LOG_TAG, "Unchanged: ${feedSql.displayTitle}")
+                            return@flatMap Unit.right()
+                        }
+                    Either.catching(
+                        onCatch = { t ->
+                            FetchError(url = url.toString(), throwable = t)
+                        },
+                    ) {
+                        val items = feed.items
+                        val uniqueIdCount = items?.map { it.id }?.toSet()?.size
+                        // This can only detect between items present in one feed. See NIXOS
+                        val isNotUniqueIds = uniqueIdCount != items?.size
 
-                    val alreadyReadGuids = repository.getGuidsWhichAreSyncedAsReadInFeed(feedSql)
+                        val alreadyReadGuids = repository.getGuidsWhichAreSyncedAsReadInFeed(feedSql)
 
-                    // Compiled once per feed per sync. Never inside the item loop.
-                    val articleFilterRules =
-                        ArticleFilterRules.compile(
-                            blockRulesText = feedSql.blockRules,
-                            allowRulesText = feedSql.allowRules,
-                        )
+                        // Compiled once per feed per sync. Never inside the item loop.
+                        val articleFilterRules =
+                            ArticleFilterRules.compile(
+                                blockRulesText = feedSql.blockRules,
+                                allowRulesText = feedSql.allowRules,
+                            )
 
-                    val itemsWithGuids =
-                        items
-                            ?.map {
-                                val guid =
-                                    when (isNotUniqueIds || feedSql.alternateId) {
-                                        true -> it.alternateId
-                                        else -> it.id ?: it.alternateId
+                        val itemsWithGuids =
+                            items
+                                ?.map {
+                                    val guid =
+                                        when (isNotUniqueIds || feedSql.alternateId) {
+                                            true -> it.alternateId
+                                            else -> it.id ?: it.alternateId
+                                        }
+
+                                    it to guid
+                                    // Feed convention: items are listed newest-first.
+                                    // Reverse so we process oldest-first, giving items at higher
+                                    // indices (earlier in the feed) a more recent fallback timestamp.
+                                }?.reversed()
+                                ?: emptyList()
+
+                        val totalItems = itemsWithGuids.size
+
+                        val feedItemSqls =
+                            itemsWithGuids
+                                .mapIndexedNotNull { index, (item, guid) ->
+                                    // Per-feed block/allow rules. Applied before any DB read, og:image fetch,
+                                    // or blob write, so a filtered item never becomes a row, file, or notification.
+                                    //
+                                    // Deliberately inside this lambda rather than before it: filtering the list
+                                    // earlier would change the input of the isNotUniqueIds computation (flipping
+                                    // the guid scheme for the whole feed) and would renumber index/totalItems,
+                                    // making the fallback clock of a kept item depend on how many other items
+                                    // were filtered ahead of it.
+                                    if (!ArticleFilterPolicy.shouldKeep(item, articleFilterRules)) {
+                                        logDebug(LOG_TAG, "Filtered by feed rules: [${item.title}] [${feed.title}]")
+                                        return@mapIndexedNotNull null
                                     }
 
-                                it to guid
-                                // Feed convention: items are listed newest-first.
-                                // Reverse so we process oldest-first, giving items at higher
-                                // indices (earlier in the feed) a more recent fallback timestamp.
-                            }?.reversed()
-                            ?: emptyList()
+                                    // Each undated item in the feed gets a distinct fallback clock.
+                                    // Items are in reversed feed order here (oldest position = index 0),
+                                    // so higher indices correspond to items that appeared earlier in the feed
+                                    // and should therefore be considered more recent.
+                                    val fallbackClock =
+                                        Clock.fixed(
+                                            downloadTime.minusSeconds((totalItems - 1 - index).toLong()),
+                                            ZoneOffset.UTC,
+                                        )
+                                    // Always attempt to load existing items using both id schemes
+                                    // Id is rewritten to preferred on update
+                                    val feedItemSql =
+                                        repository.loadFeedItem(
+                                            guid = item.alternateId,
+                                            feedId = feedSql.id,
+                                        ) ?: repository.loadFeedItem(
+                                            guid = item.id ?: item.alternateId,
+                                            feedId = feedSql.id,
+                                        ) ?: FeedItem(firstSyncedTime = downloadTime)
 
-                    val totalItems = itemsWithGuids.size
+                                    // If new item, see if duplicates exist
+                                    if (feedItemSql.id != ID_UNSET ||
+                                        !feedSql.skipDuplicates ||
+                                        !repository.duplicateStoryExists(
+                                            id = feedItemSql.id,
+                                            title = item.title ?: "",
+                                            link = item.url,
+                                        )
+                                    ) {
+                                        feedItemSql.updateFromParsedEntry(item, guid, feed, fallbackClock)
+                                        feedItemSql.feedId = feedSql.id
 
-                    val feedItemSqls =
-                        itemsWithGuids
-                            .mapIndexedNotNull { index, (item, guid) ->
-                                // Per-feed block/allow rules. Applied before any DB read, og:image fetch,
-                                // or blob write, so a filtered item never becomes a row, file, or notification.
-                                //
-                                // Deliberately inside this lambda rather than before it: filtering the list
-                                // earlier would change the input of the isNotUniqueIds computation (flipping
-                                // the guid scheme for the whole feed) and would renumber index/totalItems,
-                                // making the fallback clock of a kept item depend on how many other items
-                                // were filtered ahead of it.
-                                if (!ArticleFilterPolicy.shouldKeep(item, articleFilterRules)) {
-                                    logDebug(LOG_TAG, "Filtered by feed rules: [${item.title}] [${feed.title}]")
-                                    return@mapIndexedNotNull null
-                                }
+                                        if (feedSql.fetchOgImages) {
+                                            feedItemSql.thumbnailImage =
+                                                resolveThumbnailImage(
+                                                    current = feedItemSql.thumbnailImage,
+                                                    articleUrl = item.url,
+                                                    hasFeedImage = item.hasFeedImage,
+                                                )
+                                        }
 
-                                // Each undated item in the feed gets a distinct fallback clock.
-                                // Items are in reversed feed order here (oldest position = index 0),
-                                // so higher indices correspond to items that appeared earlier in the feed
-                                // and should therefore be considered more recent.
-                                val fallbackClock =
-                                    Clock.fixed(
-                                        downloadTime.minusSeconds((totalItems - 1 - index).toLong()),
-                                        ZoneOffset.UTC,
-                                    )
-                                // Always attempt to load existing items using both id schemes
-                                // Id is rewritten to preferred on update
-                                val feedItemSql =
-                                    repository.loadFeedItem(
-                                        guid = item.alternateId,
-                                        feedId = feedSql.id,
-                                    ) ?: repository.loadFeedItem(
-                                        guid = item.id ?: item.alternateId,
-                                        feedId = feedSql.id,
-                                    ) ?: FeedItem(firstSyncedTime = downloadTime)
+                                        if (feedItemSql.guid in alreadyReadGuids) {
+                                            // TODO get read time from sync service
+                                            feedItemSql.readTime = feedItemSql.readTime ?: Instant.now()
+                                            feedItemSql.notified = true
+                                        }
 
-                                // If new item, see if duplicates exist
-                                if (feedItemSql.id != ID_UNSET ||
-                                    !feedSql.skipDuplicates ||
-                                    !repository.duplicateStoryExists(
-                                        id = feedItemSql.id,
-                                        title = item.title ?: "",
-                                        link = item.url,
-                                    )
-                                ) {
-                                    feedItemSql.updateFromParsedEntry(item, guid, feed, fallbackClock)
-                                    feedItemSql.feedId = feedSql.id
-
-                                    if (feedSql.fetchOgImages) {
-                                        feedItemSql.thumbnailImage =
-                                            resolveThumbnailImage(
-                                                current = feedItemSql.thumbnailImage,
-                                                articleUrl = item.url,
-                                                hasFeedImage = item.hasFeedImage,
-                                            )
+                                        feedItemSql to (item.content_html ?: item.content_text ?: "")
+                                    } else {
+                                        logDebug(LOG_TAG, "Duplicate story ignored: [${item.title}] [${feed.title}]")
+                                        null
                                     }
+                                } ?: emptyList()
 
-                                    if (feedItemSql.guid in alreadyReadGuids) {
-                                        // TODO get read time from sync service
-                                        feedItemSql.readTime = feedItemSql.readTime ?: Instant.now()
-                                        feedItemSql.notified = true
-                                    }
-
-                                    feedItemSql to (item.content_html ?: item.content_text ?: "")
-                                } else {
-                                    logDebug(LOG_TAG, "Duplicate story ignored: [${item.title}] [${feed.title}]")
+                        repository.upsertFeedItems(feedItemSqls) { feedItem, text ->
+                            filePathProvider.articleDir.mkdirs()
+                            writeBlob(feedItem.id, filePathProvider.articleDir, text)
+                            // If this item was pre-marked as read from a remote read-mark (alreadyReadGuids),
+                            // immediately set it as synced so it won't be echoed back to the server.
+                            if (feedItem.guid in alreadyReadGuids) {
+                                repository.setSynced(feedItem.id)
+                            }
+                        }
+                        // Try to look for image if not done before
+                        if (feedSql.imageUrl == null && feedSql.siteFetched == Instant.EPOCH) {
+                            val siteUrl =
+                                try {
+                                    val url = URL(feed.home_page_url)
+                                    URL(url.protocol, url.host, url.port, "")
+                                } catch (e: Throwable) {
+                                    logDebug(LOG_TAG, "Bad site url: ${feed.home_page_url}", e)
                                     null
                                 }
-                            } ?: emptyList()
-
-                    repository.upsertFeedItems(feedItemSqls) { feedItem, text ->
-                        filePathProvider.articleDir.mkdirs()
-                        writeBlob(feedItem.id, filePathProvider.articleDir, text)
-                        // If this item was pre-marked as read from a remote read-mark (alreadyReadGuids),
-                        // immediately set it as synced so it won't be echoed back to the server.
-                        if (feedItem.guid in alreadyReadGuids) {
-                            repository.setSynced(feedItem.id)
-                        }
-                    }
-                    // Try to look for image if not done before
-                    if (feedSql.imageUrl == null && feedSql.siteFetched == Instant.EPOCH) {
-                        val siteUrl =
-                            try {
-                                val url = URL(feed.home_page_url)
-                                URL(url.protocol, url.host, url.port, "")
-                            } catch (e: Throwable) {
-                                logDebug(LOG_TAG, "Bad site url: ${feed.home_page_url}", e)
-                                null
-                            }
-                        if (siteUrl != null) {
-                            feedSql.siteFetched = Instant.now()
-                            feedParser
-                                .getSiteMetaData(siteUrl)
-                                .onRight { metadata ->
-                                    try {
-                                        feedSql.imageUrl = URL(metadata.feedImage)
-                                    } catch (e: Throwable) {
-                                        logDebug(LOG_TAG, "Bad feedImage url: ${feed.home_page_url}", e)
+                            if (siteUrl != null) {
+                                feedSql.siteFetched = Instant.now()
+                                feedParser
+                                    .getSiteMetaData(siteUrl)
+                                    .onRight { metadata ->
+                                        try {
+                                            feedSql.imageUrl = URL(metadata.feedImage)
+                                        } catch (e: Throwable) {
+                                            logDebug(LOG_TAG, "Bad feedImage url: ${feed.home_page_url}", e)
+                                        }
                                     }
-                                }
-                        }
-                    }
-
-                    // Update feed last so lastsync is only set after all items have been handled
-                    // for the rare case that the job is cancelled prematurely
-                    feedSql.title = feed.title ?: feedSql.title
-
-                    // Do not update feed url if auth or token params
-                    if (urlHasNoAuthParams(feedSql.url) && urlHasNoQueryParams(feedSql.url)) {
-                        feedSql.url = feed.feed_url?.let { sloppyLinkToStrictURLNoThrows(it) } ?: feedSql.url
-                    }
-
-                    // Important to keep image if there is one in case of null
-                    // the image is fetched when adding a feed by fetching the main site and looking
-                    // for favicons - but only when first added and icon missing from feed.
-                    feedSql.imageUrl = feed.icon?.let { sloppyLinkToStrictURLNoThrows(it) }
-                        ?: feedSql.imageUrl
-
-                    repository.upsertFeed(feedSql)
-
-                    // Finally, prune database of old items
-                    // Ensure we don't delete items that are still present in the feed
-                    val presentIds =
-                        feedItemSqls
-                            .mapTo(mutableSetOf()) { (fi, _) -> fi.id }
-
-                    val articlesToDelete =
-                        repository
-                            .getItemsToBeCleanedFromFeed(
-                                feedId = feedSql.id,
-                                // Deliberately the raw parsed count, not the filtered one - this is
-                                // what keeps keepCount >= the served count, so a feed at steady state
-                                // never prunes anything the filter dropped. Known limitation: if a feed
-                                // shrinks (or the user lowers the max item count) so that stored rows
-                                // exceed keepCount, a still-served article that the rules now filter can
-                                // be pruned, since it is absent from presentIds.
-                                keepCount = max(maxFeedItemCount, items?.size ?: 0),
-                            ).filterNot { id ->
-                                // Don't delete articles that are present in feed or currently selected
-                                id in presentIds || id == repository.currentArticleId.value
                             }
+                        }
 
-                    for (id in articlesToDelete) {
-                        blobFile(itemId = id, filesDir = filePathProvider.articleDir).let { file ->
-                            try {
-                                if (file.isFile) {
-                                    file.delete()
-                                }
-                            } catch (e: IOException) {
-                                Log.e(LOG_TAG, "Failed to delete $file", e)
-                            }
-                            Unit
+                        // Update feed last so lastsync is only set after all items have been handled
+                        // for the rare case that the job is cancelled prematurely
+                        feedSql.title = feed.title ?: feedSql.title
+
+                        // Do not update feed url if auth or token params
+                        if (urlHasNoAuthParams(feedSql.url) && urlHasNoQueryParams(feedSql.url)) {
+                            feedSql.url = feed.feed_url?.let { sloppyLinkToStrictURLNoThrows(it) } ?: feedSql.url
                         }
-                        blobFullFile(
-                            itemId = id,
-                            filesDir = filePathProvider.fullArticleDir,
-                        ).let { file ->
-                            try {
-                                if (file.isFile) {
-                                    file.delete()
+
+                        // Important to keep image if there is one in case of null
+                        // the image is fetched when adding a feed by fetching the main site and looking
+                        // for favicons - but only when first added and icon missing from feed.
+                        feedSql.imageUrl = feed.icon?.let { sloppyLinkToStrictURLNoThrows(it) }
+                            ?: feedSql.imageUrl
+
+                        repository.upsertFeed(feedSql)
+
+                        // Finally, prune database of old items
+                        // Ensure we don't delete items that are still present in the feed
+                        val presentIds =
+                            feedItemSqls
+                                .mapTo(mutableSetOf()) { (fi, _) -> fi.id }
+
+                        val articlesToDelete =
+                            repository
+                                .getItemsToBeCleanedFromFeed(
+                                    feedId = feedSql.id,
+                                    // Deliberately the raw parsed count, not the filtered one - this is
+                                    // what keeps keepCount >= the served count, so a feed at steady state
+                                    // never prunes anything the filter dropped. Known limitation: if a feed
+                                    // shrinks (or the user lowers the max item count) so that stored rows
+                                    // exceed keepCount, a still-served article that the rules now filter can
+                                    // be pruned, since it is absent from presentIds.
+                                    keepCount = max(maxFeedItemCount, items?.size ?: 0),
+                                ).filterNot { id ->
+                                    // Don't delete articles that are present in feed or currently selected
+                                    id in presentIds || id == repository.currentArticleId.value
                                 }
-                            } catch (e: IOException) {
-                                Log.e(LOG_TAG, "Failed to delete $file", e)
+
+                        for (id in articlesToDelete) {
+                            blobFile(itemId = id, filesDir = filePathProvider.articleDir).let { file ->
+                                try {
+                                    if (file.isFile) {
+                                        file.delete()
+                                    }
+                                } catch (e: IOException) {
+                                    Log.e(LOG_TAG, "Failed to delete $file", e)
+                                }
+                                Unit
                             }
-                            Unit
+                            blobFullFile(
+                                itemId = id,
+                                filesDir = filePathProvider.fullArticleDir,
+                            ).let { file ->
+                                try {
+                                    if (file.isFile) {
+                                        file.delete()
+                                    }
+                                } catch (e: IOException) {
+                                    Log.e(LOG_TAG, "Failed to delete $file", e)
+                                }
+                                Unit
+                            }
                         }
+
+                        repository.deleteFeedItems(articlesToDelete)
+                        repository.deleteStaleRemoteReadMarks()
+
+                        // Only now that every article is in: a sync stopped before this reads the body again.
+                        taken.keep?.let { feedValidators.put(feedSql.id, it) }
+
+                        logDebug(LOG_TAG, "Fetched ${feedSql.displayTitle}")
                     }
-
-                    repository.deleteFeedItems(articlesToDelete)
-                    repository.deleteStaleRemoteReadMarks()
-
-                    // Only now that every article is in: a sync stopped before this reads the body again.
-                    taken.keep?.let { feedValidators.put(feedSql.id, it) }
-
-                    logDebug(LOG_TAG, "Fetched ${feedSql.displayTitle}")
                 }
-            }
+        }
     }
 
     internal suspend fun feedsToSync(
