@@ -14,10 +14,50 @@ import java.io.StringReader
 import java.util.Stack
 
 /**
+ * TagSoup's HTML schema, one per thread, made again after [SCHEMA_USES] converters.
+ *
+ * Building an HTMLSchema fills its tables of every HTML element, attribute and entity, and that
+ * costs far more than reading a short piece of HTML with it: a sync made one for every title and
+ * text of every article (five or six per article), and in a profile of a sync that read every feed
+ * again that came to two thirds of all the processor time. The parser only ever adds to a schema
+ * an element it does not know (a tag no HTML has, with the same default rules each time it is
+ * added), so a schema used before reads the next document just as a new one would. It is kept to
+ * one thread because that adding is not safe across threads, and made again now and then so the
+ * odd tags of many feeds do not pile up in it.
+ */
+internal fun sharedHtmlSchema(): HTMLSchema = schemaOfThread.get()!!.take()
+
+private const val SCHEMA_USES = 2000
+
+private class SchemaHolder {
+    private var schema: HTMLSchema? = null
+    private var uses = 0
+
+    fun take(): HTMLSchema {
+        val current = schema
+        if (current != null && uses < SCHEMA_USES) {
+            uses++
+            return current
+        }
+        return HTMLSchema().also {
+            schema = it
+            uses = 1
+        }
+    }
+}
+
+private val schemaOfThread = ThreadLocal.withInitial { SchemaHolder() }
+
+/**
  * Intended primarily to convert HTML into plaintext snippets, useful for previewing content in list.
  */
 @Suppress("UNUSED_PARAMETER")
-class HtmlToPlainTextConverter : ContentHandler {
+class HtmlToPlainTextConverter internal constructor(
+    schema: HTMLSchema,
+) : ContentHandler {
+    /** With this thread's shared schema: see [sharedHtmlSchema]. */
+    constructor() : this(sharedHtmlSchema())
+
     private val parser: Parser = Parser()
     private var builder: StringBuilder? = null
     private val listings = Stack<Listing>()
@@ -30,7 +70,7 @@ class HtmlToPlainTextConverter : ContentHandler {
 
     init {
         try {
-            parser.setProperty(Parser.schemaProperty, HTMLSchema())
+            parser.setProperty(Parser.schemaProperty, schema)
             parser.contentHandler = this
         } catch (e: SAXNotRecognizedException) {
             throw RuntimeException(e)
