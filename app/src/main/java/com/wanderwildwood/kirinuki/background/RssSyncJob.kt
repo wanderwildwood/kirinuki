@@ -107,25 +107,46 @@ internal fun requestRssSync(
 ) {
     val context: Application by di.instance()
 
-    if (!RssSyncRequests.offer(request)) {
+    startSyncPass(request, System.currentTimeMillis()) { req ->
+        // Scheduling again under the same id replaces what is waiting there, so it takes in what that asked for.
+        val pending = context.getSystemService<JobScheduler>()?.getMyPendingJob(BackgroundJobId.RSS_SYNC.jobId)?.extras?.let(::syncRequestOf)
+        val merged = mergedRequest(pending, req)
+
+        // Use foreground service instead of JobScheduler to avoid cancellation timeouts
+        val intent = Intent(context, KirinukiSyncService::class.java).apply {
+            putExtra(ARG_FEED_ID, merged.feedId)
+            putExtra(ARG_FEED_TAG, merged.feedTag)
+            putExtra(ARG_FORCE_NETWORK, merged.forceNetwork)
+            putExtra(MIN_FEED_AGE_MINUTES, 5)
+            putExtra(ARG_STALE_BEFORE, merged.staleBefore)
+            putExtra(ARG_FOLLOWS, merged.follows)
+        }
+        context.startForegroundService(intent)
+    }
+}
+
+/**
+ * Starts a pass for [request] through [start] if no sync runs, and marks it running first, so an ask
+ * made before its service is up waits for it (see [RssSyncRequests.claim]). While one runs the ask is
+ * kept for after it. A start that fails gives the claim back, or no sync could ever start again.
+ */
+internal fun startSyncPass(
+    request: SyncRequest,
+    now: Long,
+    start: (SyncRequest) -> Unit,
+): Boolean {
+    if (!RssSyncRequests.claim(request, now)) {
         Log.i(RssSyncJob.LOG_TAG, "A sync is running; this one waits for it to end")
-        return
+        return false
     }
-
-    // Scheduling again under the same id replaces what is waiting there, so it takes in what that asked for.
-    val pending = context.getSystemService<JobScheduler>()?.getMyPendingJob(BackgroundJobId.RSS_SYNC.jobId)?.extras?.let(::syncRequestOf)
-    val merged = mergedRequest(pending, request)
-
-    // Use foreground service instead of JobScheduler to avoid cancellation timeouts
-    val intent = Intent(context, KirinukiSyncService::class.java).apply {
-        putExtra(ARG_FEED_ID, merged.feedId)
-        putExtra(ARG_FEED_TAG, merged.feedTag)
-        putExtra(ARG_FORCE_NETWORK, merged.forceNetwork)
-        putExtra(MIN_FEED_AGE_MINUTES, 5)
-        putExtra(ARG_STALE_BEFORE, merged.staleBefore)
-        putExtra(ARG_FOLLOWS, merged.follows)
+    try {
+        start(request)
+    } catch (e: Exception) {
+        RssSyncRequests.finished()
+        Log.e(RssSyncJob.LOG_TAG, "Could not start the sync", e)
+        return false
     }
-    context.startForegroundService(intent)
+    return true
 }
 
 internal fun syncRequestOf(extras: PersistableBundle): SyncRequest =

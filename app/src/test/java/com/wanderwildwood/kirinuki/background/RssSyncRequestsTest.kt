@@ -77,4 +77,41 @@ class RssSyncRequestsTest {
         assertEquals(100L, RssSyncRequests.followUp(SyncRequest(staleBefore = 100L), since = 200L).staleBefore)
         assertEquals(200L, RssSyncRequests.followUp(SyncRequest(), since = 200L).staleBefore)
     }
+
+    @Test
+    fun aSecondSyncTappedBeforeTheFirstHasStartedWaitsForIt() {
+        val started = mutableListOf<SyncRequest>()
+        // The first tap's service has not run yet when the second comes: still only one pass.
+        assertTrue(startSyncPass(SyncRequest(forceNetwork = true, userInitiated = true), now = 1_000L) { started.add(it) })
+        assertFalse(startSyncPass(SyncRequest(forceNetwork = true, userInitiated = true), now = 1_500L) { started.add(it) })
+        assertEquals(1, started.size)
+        assertTrue(RssSyncRequests.isRunning())
+
+        // When the pass ends, the second tap is one follow-up pass, for the feeds the first did not fetch.
+        val next = RssSyncRequests.finished()
+        assertEquals(SyncRequest(forceNetwork = true, userInitiated = true, staleBefore = 1_000L, follows = 1_000L), next)
+        assertTrue(startSyncPass(next!!, now = 2_000L) { started.add(it) })
+        assertEquals(2, started.size)
+        assertNull(RssSyncRequests.finished())
+        assertFalse(RssSyncRequests.isRunning())
+    }
+
+    @Test
+    fun manyTapsDuringOnePassMakeOneFollowUp() {
+        val started = mutableListOf<SyncRequest>()
+        startSyncPass(SyncRequest(), now = 1_000L) { started.add(it) }
+        repeat(5) { startSyncPass(SyncRequest(forceNetwork = true), now = 1_100L + it) { started.add(it) } }
+        assertEquals(1, started.size)
+        assertEquals(SyncRequest(forceNetwork = true, staleBefore = 1_000L, follows = 1_000L), RssSyncRequests.finished())
+        assertNull(RssSyncRequests.finished())
+    }
+
+    @Test
+    fun aStartThatFailsDoesNotBlockTheNextSync() {
+        assertFalse(startSyncPass(SyncRequest(), now = 1_000L) { throw IllegalStateException("not allowed now") })
+        assertFalse(RssSyncRequests.isRunning())
+        val started = mutableListOf<SyncRequest>()
+        assertTrue(startSyncPass(SyncRequest(), now = 2_000L) { started.add(it) })
+        assertEquals(1, started.size)
+    }
 }

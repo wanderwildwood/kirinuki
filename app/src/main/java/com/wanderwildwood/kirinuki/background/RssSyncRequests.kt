@@ -70,6 +70,25 @@ object RssSyncRequests {
         runningSince = now
     }
 
+    /**
+     * [request] is to run now if nothing runs, and then counts as running from [now] at once: before its
+     * service has even started, so a second Sync tapped in between waits for it too instead of starting a
+     * second pass. False: a sync is running, and this is kept for after it.
+     */
+    @Synchronized
+    fun claim(
+        request: SyncRequest,
+        now: Long,
+    ): Boolean {
+        if (running == null) {
+            running = request
+            runningSince = now
+            return true
+        }
+        wanted = mergedRequest(wanted, request)
+        return false
+    }
+
     /** Whether [request] may be scheduled now. False: a sync is running, and this is kept for after it. */
     @Synchronized
     fun offer(request: SyncRequest): Boolean {
