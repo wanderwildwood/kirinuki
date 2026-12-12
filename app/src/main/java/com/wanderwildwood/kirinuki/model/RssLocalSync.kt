@@ -22,6 +22,7 @@ import com.wanderwildwood.kirinuki.db.room.FeedItem
 import com.wanderwildwood.kirinuki.db.room.ID_UNSET
 import com.wanderwildwood.kirinuki.util.Either
 import com.wanderwildwood.kirinuki.archmodel.FailKind
+import com.wanderwildwood.kirinuki.archmodel.ListRefresh
 import com.wanderwildwood.kirinuki.archmodel.SyncFailure
 import com.wanderwildwood.kirinuki.archmodel.SyncOutcome
 import com.wanderwildwood.kirinuki.archmodel.SyncProgress
@@ -115,6 +116,7 @@ class RssLocalSync(
             withContext(singleThreadedSync) {
                 try {
                     repository.setSyncWorkerRunning(true)
+                    ListRefresh.gate.syncStarted()
 
                     syncFeeds(
                         feedId = feedId,
@@ -128,6 +130,8 @@ class RssLocalSync(
                     )
                 } finally {
                     repository.setSyncWorkerRunning(false)
+                    // Lists read again once now, with whatever the sync held back.
+                    ListRefresh.gate.syncEnded()
                 }
             }
         }

@@ -491,7 +491,10 @@ class Repository(
     suspend fun setBookmarked(
         itemId: Long,
         bookmarked: Boolean,
-    ) = feedItemStore.setBookmarked(itemId = itemId, bookmarked = bookmarked)
+    ) {
+        ListRefresh.gate.userActed()
+        feedItemStore.setBookmarked(itemId = itemId, bookmarked = bookmarked)
+    }
 
     suspend fun markAsNotified(itemIds: List<Long>) = feedItemStore.markAsNotified(itemIds)
 
@@ -543,7 +546,10 @@ class Repository(
     suspend fun toggleNotifications(
         feedId: Long,
         value: Boolean,
-    ) = feedStore.toggleNotifications(feedId, value)
+    ) {
+        ListRefresh.gate.userActed()
+        feedStore.toggleNotifications(feedId, value)
+    }
 
     val feedNotificationSettings: Flow<List<FeedForSettings>> = feedStore.feedForSettings
 
@@ -551,6 +557,7 @@ class Repository(
         itemId: Long,
         readTimeBeforeMinReadTime: Boolean = false,
     ) {
+        ListRefresh.gate.userActed()
         minReadTime.value.let { minReadTimeValue ->
             if (readTimeBeforeMinReadTime && minReadTimeValue.isAfter(Instant.EPOCH)) {
                 // If read time is not EPOCH, one second before so swipe can get rid of it
@@ -578,6 +585,7 @@ class Repository(
         itemId: Long,
         played: Boolean,
     ) {
+        ListRefresh.gate.userActed()
         if (played) markAsReadAndNotified(itemId) else markAsUnread(itemId)
     }
 
@@ -597,6 +605,7 @@ class Repository(
         }
 
     suspend fun markAsUnread(itemId: Long) {
+        ListRefresh.gate.userActed()
         feedItemStore.markAsUnread(itemId)
         syncRemoteStore.setNotSynced(itemId)
     }
@@ -661,6 +670,7 @@ class Repository(
         }
 
     suspend fun deleteFeeds(feedIds: List<Long>) {
+        ListRefresh.gate.userActed()
         feedStore.deleteFeeds(feedIds)
         androidSystemStore.removeDynamicShortcuts(feedIds)
         if (currentFeedAndTag.value.first in feedIds) {
@@ -672,6 +682,7 @@ class Repository(
         feedId: Long,
         tag: String,
     ) {
+        ListRefresh.gate.userActed()
         when {
             feedId > ID_UNSET -> feedItemStore.markAllAsReadInFeed(feedId)
             tag.isNotBlank() -> feedItemStore.markAllAsReadInTag(tag)
@@ -687,6 +698,7 @@ class Repository(
         feedId: Long,
         tag: String,
     ) {
+        ListRefresh.gate.userActed()
         feedItemStore.markAsReadRaw(
             feedId = feedId,
             tag = tag,
@@ -705,6 +717,7 @@ class Repository(
         feedId: Long,
         tag: String,
     ) {
+        ListRefresh.gate.userActed()
         feedItemStore.markAsReadRaw(
             feedId = feedId,
             tag = tag,
@@ -856,6 +869,7 @@ class Repository(
     suspend fun getRemotelySeenFeeds(): List<URL> = syncRemoteStore.getRemotelySeenFeeds()
 
     suspend fun deleteFeed(url: URL) {
+        ListRefresh.gate.userActed()
         feedStore.deleteFeed(url)
     }
 

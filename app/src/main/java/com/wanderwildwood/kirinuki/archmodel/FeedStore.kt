@@ -86,7 +86,10 @@ class FeedStore(
                     jumpThreshold = 50,
                 ),
         ) {
-            feedDao.getPagedNavDrawerItems(expandedTags, includePodcasts, showPodcasts, showArticles)
+            // Read again at most once a second while a sync writes (see ListRefresh).
+            GatedPagingSource(ListRefresh.gate) {
+                feedDao.getPagedNavDrawerItems(expandedTags, includePodcasts, showPodcasts, showArticles)
+            }
         }.flow
 
     fun getFeedTitles(

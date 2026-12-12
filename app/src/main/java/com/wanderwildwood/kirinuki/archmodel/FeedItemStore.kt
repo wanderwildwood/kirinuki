@@ -117,7 +117,9 @@ class FeedItemStore(
                 }
             }
 
-            dao.pagingPreviews(SimpleSQLiteQuery(queryString.toString(), args.toTypedArray()))
+            val query = SimpleSQLiteQuery(queryString.toString(), args.toTypedArray())
+            // Read again at most once a second while a sync writes (see ListRefresh).
+            GatedPagingSource(ListRefresh.gate) { dao.pagingPreviews(query) }
         }.flow
             .map { pagingData ->
                 pagingData
