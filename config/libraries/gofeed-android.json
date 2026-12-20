@@ -1,5 +1,14 @@
 {
   "uniqueId": "com.nononsenseapps.gofeed:gofeed-android",
+  "name": "gofeed-android",
+  "artifactVersion": "0.2.7",
+  "description": "Android bindings for gofeed. Built for this app from version 0.2.7 with one change: a large feed's memory is handed back after it is parsed.",
+  "developers": [
+    {
+      "name": "Jonas Kalderstam"
+    }
+  ],
+  "website": "https://github.com/spacecowboy/gofeed-android",
   "licenses": [
     "gofeed-android-mit"
   ]

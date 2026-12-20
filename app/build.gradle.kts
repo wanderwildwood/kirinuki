@@ -240,6 +240,9 @@ dependencies {
     implementation(libs.bundles.android)
     implementation(libs.bundles.compose)
     implementation(libs.bundles.jvm)
+    // The Go feed parser (gofeed-android 0.2.7), rebuilt here so a large feed's memory is handed
+    // back after it is parsed: libs/GOFEED.md says how, and what changed.
+    implementation(files("libs/gofeed-android-0.2.7-memfree.aar"))
     implementation(libs.bundles.okhttp.android)
     implementation(libs.bundles.kotlin)
 
