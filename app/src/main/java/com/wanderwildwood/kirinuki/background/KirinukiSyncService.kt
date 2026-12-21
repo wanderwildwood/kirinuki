@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.kodein.di.DI
 import org.kodein.di.DIAware
@@ -48,30 +49,74 @@ class KirinukiSyncService : Service(), DIAware {
         val staleBefore = intent?.getLongExtra(ARG_STALE_BEFORE, 0L) ?: 0L
         val follows = intent?.getLongExtra(ARG_FOLLOWS, 0L) ?: 0L
 
+        val request =
+            SyncRequest(
+                feedId = feedId,
+                feedTag = feedTag,
+                forceNetwork = forceNetwork,
+                userInitiated = intent?.getBooleanExtra(ARG_USER_INITIATED, false) ?: false,
+                staleBefore = staleBefore,
+                follows = follows,
+            )
+
         val notification = getNotification(this, notificationManager)
-        startForeground(SYNC_NOTIFICATION_ID, notification)
+        try {
+            startForeground(SYNC_NOTIFICATION_ID, notification)
+        } catch (e: IllegalStateException) {
+            // Android 12 and later refuse the foreground to an app in the background
+            // (ForegroundServiceStartNotAllowedException; a Discord crash note, 12-21). The sync is
+            // still kept: it runs as a job instead, which holds this ask until it ends.
+            Log.w(LOG_TAG, "Foreground refused; the sync runs as a job", e)
+            if (!scheduleRssSyncJob(di, request)) RssSyncRequests.finished()
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
 
         serviceScope.launch {
-            try {
-                rssLocalSync.syncFeeds(
-                    feedId = feedId,
-                    feedTag = feedTag,
-                    forceNetwork = forceNetwork,
-                    minFeedAgeMinutes = minFeedAgeMinutes,
-                    staleBefore = staleBefore,
-                    follows = follows,
-                )
-            } catch (e: Exception) {
-                Log.e(LOG_TAG, "Sync service failure", e)
-            } finally {
-                // What was asked meanwhile starts first, so it is not cut off: stopping by this start's id
-                // leaves the service running for a newer start, and only the last pass takes the notice away.
-                RssSyncRequests.finished()?.let { requestRssSync(di, it) }
-                if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
+            var pass = request
+            var minAge = minFeedAgeMinutes
+            while (true) {
+                try {
+                    rssLocalSync.syncFeeds(
+                        feedId = pass.feedId,
+                        feedTag = pass.feedTag,
+                        forceNetwork = pass.forceNetwork,
+                        minFeedAgeMinutes = minAge,
+                        staleBefore = pass.staleBefore,
+                        follows = pass.follows,
+                    )
+                } catch (e: Exception) {
+                    Log.e(LOG_TAG, "Sync service failure", e)
+                }
+                // What was asked meanwhile runs here, in this service while it is still in the
+                // foreground: starting the service again from the background is what Android refuses.
+                val next = RssSyncRequests.finished() ?: break
+                // A service being stopped (its time used up, or Android ending it) takes on nothing more.
+                if (!isActive) break
+                if (!RssSyncRequests.claim(next, System.currentTimeMillis())) break
+                pass = next
+                minAge = 5
             }
+            // Stopping by this start's id leaves the service running for a newer start, and only the
+            // last pass takes the notice away.
+            if (stopSelfResult(startId)) stopForeground(STOP_FOREGROUND_REMOVE)
         }
 
         return START_NOT_STICKY
+    }
+
+    /**
+     * Android 15 and later give a data sync six hours a day in the foreground, then ask it to stop;
+     * one that does not is ended with an error. Long before that the feeds are done, but it stops.
+     */
+    override fun onTimeout(
+        startId: Int,
+        fgsType: Int,
+    ) {
+        Log.w(LOG_TAG, "Foreground time used up; stopping")
+        RssSyncRequests.finished()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     override fun onDestroy() {

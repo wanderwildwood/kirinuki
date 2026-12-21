@@ -20,6 +20,8 @@
   <!-- Podcast episodes play with the screen off -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- The sync service runs as a data sync; Android 14 and later refuse it without this. -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <!-- Asked for only when Scan a QR code is pressed, and used only while the scanner is open. -->
   <uses-permission android:name="android.permission.CAMERA" />
