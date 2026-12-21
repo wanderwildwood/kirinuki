@@ -1,5 +1,6 @@
 package com.wanderwildwood.kirinuki.ui.settings
 
+import com.wanderwildwood.kirinuki.CrashNote
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +86,7 @@ fun SettingsScreen(
     val hasBrowser = remember(context) { context.hasWebBrowser() }
     val hasDuraSpeed = remember(context) { DuraSpeed.isPresent(context) }
     var aboutOpen by remember { mutableStateOf(false) }
+    val crashNoteKept = remember(context) { CrashNote.exists(context) }
     LaunchedEffect(Unit) { viewModel.countDownloadedArticles() }
     LaunchedEffect(Unit) { viewModel.checkCard() }
 
@@ -341,6 +343,13 @@ fun SettingsScreen(
             }
             item {
                 ActionRow(title = stringResource(R.string.export_feeds_to_opml), onClick = onExportOpml)
+            }
+            // Only after a crash: the person sends it to whoever they choose, nothing is sent by itself.
+            if (crashNoteKept) item {
+                ActionRow(
+                    title = stringResource(R.string.share_last_crash),
+                    onClick = { CrashNote.shareIntent(context)?.let(context::startActivity) },
+                )
             }
             // Last, because forgetting is the one thing on this screen that cannot be taken
             // back, and it is only ever wanted after a capsule has been refused.

@@ -95,3 +95,8 @@
 -dontwarn javax.lang.model.element.ElementKind
 -dontwarn jdk.javadoc.doclet.Taglet$Location
 -dontwarn jdk.javadoc.doclet.Taglet
+
+# A shared crash note (CrashNote) names the line it stopped on; mapping.txt of the release turns
+# the short names back.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

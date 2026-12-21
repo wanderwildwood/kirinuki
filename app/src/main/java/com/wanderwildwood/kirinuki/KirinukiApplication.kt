@@ -141,6 +141,7 @@ class KirinukiApplication :
 
     override fun onCreate() {
         super.onCreate()
+        CrashNote.install(this)
         @Suppress("DEPRECATION")
         staticFilesDir = filesDir
         // Before anything can read or write an article: they were in the cache before 0.3.12.

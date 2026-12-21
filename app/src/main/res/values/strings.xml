@@ -54,6 +54,7 @@
   <string name="set_language">Set language</string>
   <string name="sync">Sync</string>
   <string name="export_feeds_to_opml">Export feeds to OPML</string>
+  <string name="share_last_crash">Share the last crash</string>
   <string name="import_feeds_from_opml">Import feeds from OPML</string>
   <string name="export_saved_articles">Export saved articles</string>
   <string name="import_saved_articles">Import saved articles</string>
