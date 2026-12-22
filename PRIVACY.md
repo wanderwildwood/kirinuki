@@ -1,6 +1,6 @@
 # Feeds — Privacy Policy
 
-Version 0.6.23. Last reviewed 23 November 2026.
+Version 0.6.38. Last reviewed 22 December 2026.
 
 ## The short version
 
