@@ -127,10 +127,8 @@ fun ArticleScreen(
     // remembers where it came from. Anything less and the title is what it always was.
     val sideways = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val articleLink = article?.link
-    val titleOpensPage =
-        openTitleInBrowser &&
-            articleLink != null &&
-            remember(context) { context.hasWebBrowser() }
+    val hasBrowser = remember(context) { context.hasWebBrowser() }
+    val titleOpensPage = openTitleInBrowser && articleLink != null && hasBrowser
     val canShare = remember(context) { context.canShareText() }
     val shareChooserTitle = stringResource(R.string.share_link)
 
@@ -310,32 +308,45 @@ fun ArticleScreen(
                         // is done with, rather than one more icon in a bar that already has to
                         // leave room for the feed's name. Beside it, the same address handed to
                         // another app (a note, a message), when something other than Feeds takes it.
+                        // Above them, on a phone that does have a browser, the page itself.
                         if (articleLink != null && (isWebUrl(articleLink) || isSmolnetUrl(articleLink))) {
                             item {
-                                // Same height for both, though only the QR label wraps at half width.
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(IntrinsicSize.Min),
-                                    horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP),
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(HOUSE_GAP),
                                 ) {
-                                    HouseButton(
-                                        label = stringResource(R.string.qr_show_link),
-                                        onClick = { qrOpen = true },
-                                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                                        maxLines = 2,
-                                    )
-                                    if (canShare) {
+                                    if (hasBrowser && isWebUrl(articleLink)) {
                                         HouseButton(
-                                            label = stringResource(R.string.share_link),
-                                            onClick = {
-                                                context.shareLink(
-                                                    title = article?.title.orEmpty(),
-                                                    link = articleLink,
-                                                    chooserTitle = shareChooserTitle,
-                                                )
-                                            },
+                                            label = stringResource(R.string.gemini_open_in_browser),
+                                            onClick = { context.openInBrowser(articleLink) },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                    // Same height for both, though only the QR label wraps at half width.
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                        horizontalArrangement = Arrangement.spacedBy(HOUSE_GAP),
+                                    ) {
+                                        HouseButton(
+                                            label = stringResource(R.string.qr_show_link),
+                                            onClick = { qrOpen = true },
                                             modifier = Modifier.weight(1f).fillMaxHeight(),
                                             maxLines = 2,
                                         )
+                                        if (canShare) {
+                                            HouseButton(
+                                                label = stringResource(R.string.share_link),
+                                                onClick = {
+                                                    context.shareLink(
+                                                        title = article?.title.orEmpty(),
+                                                        link = articleLink,
+                                                        chooserTitle = shareChooserTitle,
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                maxLines = 2,
+                                            )
+                                        }
                                     }
                                 }
                             }
