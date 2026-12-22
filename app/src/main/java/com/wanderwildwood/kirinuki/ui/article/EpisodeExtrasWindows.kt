@@ -215,7 +215,9 @@ private fun TimedRow(
                     text = time,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = if (current) FontWeight.Bold else null,
-                    modifier = Modifier.width(64.dp),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.width(64.dp).padding(end = 4.dp).narrowToFit(from = 0f),
                 )
             }
             TextMMD(
