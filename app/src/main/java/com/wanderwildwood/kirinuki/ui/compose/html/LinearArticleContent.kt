@@ -470,9 +470,9 @@ internal fun AnnotatedString.underlined(range: IntRange?): AnnotatedString {
 val LocalSpoken = staticCompositionLocalOf<State<Spoken?>> { mutableStateOf(null) }
 
 /**
- * Whether web links are drawn as links. Only the reader for a single page sets it, because only
- * that screen has somewhere to take one: the next page, read the same way. Everywhere else a web
- * address stays as plain words (see the link annotation below).
+ * Whether web links are drawn as links. A story and the reader for a single page set it: both
+ * take one to the page reader. Everywhere else (a capsule) a web address stays as plain words
+ * (see the link annotation below).
  */
 val LocalFollowsWebLinks = staticCompositionLocalOf { false }
 
@@ -801,10 +801,10 @@ fun LinearText.toAnnotatedString(
             }
 
             is LinearTextAnnotationLink -> {
-                // Only a link Feeds can follow itself is drawn as one. A web address
-                // has nowhere to go on this phone -- the only handler registered for http
-                // is the AOSP WebView test shell -- so it stays as the words it was, rather
-                // than as something that looks tappable and then is not.
+                // Only a link Feeds can follow itself is drawn as one: a capsule, and a web
+                // address on a screen that takes it to the page reader. Any other (mailto, a
+                // phone number) stays as the words it was, rather than as something that
+                // looks tappable and then is not.
                 if (!isSmolnetUrl(data.href) && !(followsWeb && isWebUrl(data.href))) {
                     return@forEach
                 }

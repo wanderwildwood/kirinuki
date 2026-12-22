@@ -48,6 +48,8 @@ Three screens. The feeds, what is in one, and the thing itself.
   and choose **Save the page**. The whole article is fetched and kept under **Pages** and
   in Saved articles, to read offline like anything else. With no network it is fetched on
   the next sync.
+- **Links open in Feeds.** Press a link in a story and the page it names is fetched and shown
+  as plain text, like a story; Back returns to where you were. The star keeps it.
 - **QR codes, both ways.** Make a QR code of a site's or a feed's address on a computer and
   press **Scan a QR code** in Add feed: the address lands in the box, and a site's address
   is followed to the feed it names when you subscribe. At the foot of a story,

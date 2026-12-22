@@ -114,7 +114,7 @@ fun WebPageScreen(
                     .fillMaxSize()
                     .padding(padding),
         ) {
-            // Web links are live here, and only here: each opens the next page in this same
+            // Web links are live here, as in a story: each opens the next page in this same
             // reader, and Back comes back to this one.
             CompositionLocalProvider(LocalLineFence provides lineFence, LocalFollowsWebLinks provides true) {
                 SelectionContainer(modifier = Modifier.textActions()) {

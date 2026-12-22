@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.wanderwildwood.kirinuki.ui.ReaderColumn
+import com.wanderwildwood.kirinuki.ui.dropReaderTrail
 import com.mudita.mmd.components.text.TextMMD
 import com.mudita.mmd.components.top_app_bar.TopAppBarMMD
 import com.wanderwildwood.kirinuki.R
@@ -55,6 +57,7 @@ import com.wanderwildwood.kirinuki.ui.compose.components.rememberLineFence
 import com.wanderwildwood.kirinuki.ui.compose.components.LineFenceCover
 import com.wanderwildwood.kirinuki.ui.compose.components.LocalLineFence
 import com.wanderwildwood.kirinuki.ui.compose.components.ReaderEdges
+import com.wanderwildwood.kirinuki.ui.compose.html.LocalFollowsWebLinks
 import com.wanderwildwood.kirinuki.ui.compose.html.LocalSpoken
 import com.wanderwildwood.kirinuki.ui.compose.html.linearArticleContent
 import com.wanderwildwood.kirinuki.model.readaloud.ReadAloudTimeline
@@ -65,6 +68,7 @@ import com.wanderwildwood.kirinuki.util.hasWebBrowser
 import com.wanderwildwood.kirinuki.util.openInBrowser
 import com.wanderwildwood.kirinuki.util.canShareText
 import com.wanderwildwood.kirinuki.util.shareLink
+import kotlinx.coroutines.launch
 
 /**
  * The cutting itself. Title, where it came from, and the text -- the summary the feed
@@ -75,6 +79,7 @@ import com.wanderwildwood.kirinuki.util.shareLink
 fun ArticleScreen(
     onBack: () -> Unit,
     onFollowGemini: (String) -> Unit,
+    onFollowPage: (String) -> Unit,
     viewModel: ArticleViewModel,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
@@ -90,6 +95,7 @@ fun ArticleScreen(
     var scaleOpen by remember { mutableStateOf(false) }
     var qrOpen by remember { mutableStateOf(false) }
     val lineFence = rememberLineFence(listState)
+    val scope = rememberCoroutineScope()
 
     val readAloudOpen by viewModel.readAloudOpen.collectAsStateWithLifecycle()
     val readAloud by viewModel.readAloudState.collectAsStateWithLifecycle()
@@ -221,7 +227,11 @@ fun ArticleScreen(
                     .padding(padding),
         ) {
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                CompositionLocalProvider(LocalLineFence provides lineFence, LocalSpoken provides spoken) {
+                CompositionLocalProvider(
+                    LocalLineFence provides lineFence,
+                    LocalSpoken provides spoken,
+                    LocalFollowsWebLinks provides true,
+                ) {
                     // Selectable again, as it was before the MMD rebuild dropped it: a word in an
                     // article is what Define and Note are most often wanted for. The menu over a
                     // selection is the shop's, with its ⋮ given back (TextActions.kt).
@@ -266,14 +276,22 @@ fun ArticleScreen(
                             TextToDisplay.CONTENT ->
                                 linearArticleContent(
                                     articleContent = content,
-                                    // Feeds hands nothing to the system. A stock Kompakt has no
-                                    // browser -- only the AOSP WebView test shell is registered for http --
-                                    // so an external open is a crash waiting to happen rather than a way
-                                    // out. The renderer only makes followable links tappable; this is the
-                                    // guard that keeps that true if it ever stops being.
-                                    onLinkClick = { url, _ ->
-                                        if (isSmolnetUrl(url)) {
-                                            onFollowGemini(url)
+                                    // Feeds follows a link itself and hands nothing to the system: a
+                                    // stock Kompakt has no browser, only the AOSP WebView test shell,
+                                    // which crashes on a real page. A capsule goes to the capsule reader,
+                                    // a web page to the page reader, and Back comes back here; a footnote
+                                    // moves to its place in this story. An address Feeds cannot read
+                                    // (mailto and the like) is not drawn as a link, and does nothing.
+                                    onLinkClick = { url, index ->
+                                        when (val target = storyLink(url, index, articleLink, article?.feedUrl)) {
+                                            is StoryLink.Capsule -> onFollowGemini(target.url)
+                                            is StoryLink.Page -> onFollowPage(target.url)
+                                            is StoryLink.Place ->
+                                                scope.launch {
+                                                    listState.dropReaderTrail()
+                                                    listState.scrollToItem(target.item)
+                                                }
+                                            StoryLink.Nowhere -> Unit
                                         }
                                     },
                                 )
