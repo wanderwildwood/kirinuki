@@ -6,13 +6,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -49,10 +52,14 @@ import com.wanderwildwood.kirinuki.podcast.EpisodeService
 import com.wanderwildwood.kirinuki.podcast.chapterIndexAt
 import com.wanderwildwood.kirinuki.podcast.lineIndexAt
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.text.style.TextAlign
+import com.mudita.mmd.components.buttons.OutlinedButtonMMD
 import com.wanderwildwood.kirinuki.ui.compose.theme.HouseButton
 import com.wanderwildwood.kirinuki.podcast.EpisodeStore
 import com.wanderwildwood.kirinuki.podcast.episodeMediaItem
+import com.wanderwildwood.kirinuki.ui.compose.theme.HOUSE_MIN
 import com.wanderwildwood.kirinuki.ui.compose.theme.Icons
+import com.wanderwildwood.kirinuki.ui.compose.theme.houseSide
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -323,10 +330,8 @@ fun EpisodePanel(
             ) {
                 if (extras.hasChapters) {
                     // The name of the chapter playing is the note under the label.
-                    HouseButton(
-                        label = stringResource(R.string.episode_chapters),
-                        note = extras.chapters.getOrNull(chapterNow.value)?.title,
-                        noteMaxLines = 1,
+                    ChaptersButton(
+                        chapter = extras.chapters.getOrNull(chapterNow.value)?.title,
                         onClick = { chaptersOpen = true },
                         modifier = Modifier.weight(1f),
                     )
@@ -491,3 +496,31 @@ private fun Long.asClock(): String {
 private val SPEEDS = listOf(1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SLEEP_MINUTES = listOf(0, 15, 30, 45, 60)
 private const val TICK_MS = 1000L
+
+/** A house button whose second line, the chapter playing, is one line and ends in an ellipsis. */
+@Composable
+private fun ChaptersButton(chapter: String?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    OutlinedButtonMMD(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = HOUSE_MIN).widthIn(min = HOUSE_MIN),
+        contentPadding = PaddingValues(horizontal = houseSide(compact = false), vertical = 8.dp),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            TextMMD(
+                text = stringResource(R.string.episode_chapters),
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                textAlign = TextAlign.Center,
+            )
+            if (chapter != null) {
+                TextMMD(
+                    text = chapter,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
