@@ -1,6 +1,5 @@
 package com.wanderwildwood.kirinuki.ui.compose.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -66,9 +65,11 @@ fun CodeInlineStyle(): SpanStyle =
 
 /**
  * Sixteen greys and a slow redraw: a code block is marked by a light ground, not by a colour.
+ * The same ground whatever the phone's own theme says: the app draws in black on white and
+ * DarkMode turns the whole window over, this ground with it.
  */
 @Composable
-fun CodeBlockBackground(): Color = if (isSystemInDarkTheme()) Color(0xFF2B2B2B) else Color(0xFFEDEDED)
+fun CodeBlockBackground(): Color = Color(0xFFEDEDED)
 
 @Composable
 fun OnCodeBlockBackground(): Color = MaterialTheme.colorScheme.onBackground
