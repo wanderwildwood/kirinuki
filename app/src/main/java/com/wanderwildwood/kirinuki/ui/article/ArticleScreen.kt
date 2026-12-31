@@ -3,6 +3,7 @@ package com.wanderwildwood.kirinuki.ui.article
 import com.wanderwildwood.kirinuki.ui.compose.utils.textActions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,8 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.Alignment
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,11 +29,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -97,6 +98,8 @@ fun ArticleScreen(
     val episodeExtras by viewModel.episodeExtras.collectAsStateWithLifecycle()
     var scaleOpen by remember { mutableStateOf(false) }
     var qrOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
+    BackHandler(enabled = menuOpen) { menuOpen = false }
     val lineFence = rememberLineFence(listState)
     val scope = rememberCoroutineScope()
 
@@ -135,8 +138,11 @@ fun ArticleScreen(
     val canShare = remember(context) { context.canShareText() }
     val shareChooserTitle = stringResource(R.string.share_link)
 
+    // The menu lies over the page rather than in a window of its own; while it is up the page
+    // behind it is not there for a screen reader either.
+    Box(modifier = modifier) {
     Scaffold(
-        modifier = modifier,
+        modifier = if (menuOpen) Modifier.clearAndSetSemantics {} else Modifier,
         topBar = {
             TopAppBarMMD(
                 title = {
@@ -154,54 +160,6 @@ fun ArticleScreen(
                     )
                 },
                 actions = {
-                    // Sideways, Read aloud is here, so the strip under the text can go and the text gets its room.
-                    if (sideways && article != null && article?.enclosure?.isAudio != true) {
-                        BarText(
-                            text = stringResource(if (readAloudOpen) R.string.read_aloud_close else R.string.read_aloud),
-                            onClick = viewModel::toggleReadAloud,
-                        )
-                    }
-                    // An article is read once opened and an episode once heard to the end; this
-                    // says so, or takes it back, by hand. Filled like the star when it is.
-                    article?.let { item ->
-                        val isEpisode = item.enclosure.isAudio
-                        BarIcon(
-                            icon = if (item.unread) Icons.NotPlayed else Icons.Played,
-                            contentDescription =
-                                stringResource(
-                                    when {
-                                        isEpisode && item.unread -> R.string.mark_played
-                                        isEpisode -> R.string.mark_unplayed
-                                        item.unread -> R.string.mark_read
-                                        else -> R.string.mark_unread
-                                    },
-                                ),
-                            onClick = { viewModel.togglePlayed() },
-                        )
-                    }
-                    // The setting is in settings, where it is set once. This is the same
-                    // setting reached from the one screen where the size is a question you
-                    // can actually answer, because the page you are judging is behind it.
-                    BarIcon(
-                        icon = Icons.TextScale,
-                        contentDescription = stringResource(R.string.text_scale),
-                        onClick = { scaleOpen = true },
-                    )
-                    BarIcon(
-                        icon =
-                            if (showingFullText) {
-                                Icons.Subject
-                            } else {
-                                Icons.Article
-                            },
-                        contentDescription =
-                            if (showingFullText) {
-                                stringResource(R.string.show_summary)
-                            } else {
-                                stringResource(R.string.fetch_full_article)
-                            },
-                        onClick = { viewModel.toggleFullText() },
-                    )
                     BarIcon(
                         icon =
                             if (article?.bookmarked == true) {
@@ -216,6 +174,11 @@ fun ArticleScreen(
                                 stringResource(R.string.add_bookmark)
                             },
                         onClick = { viewModel.toggleBookmarked() },
+                    )
+                    BarIcon(
+                        icon = Icons.More,
+                        contentDescription = stringResource(R.string.article_menu),
+                        onClick = { menuOpen = true },
                     )
                 },
             )
@@ -366,7 +329,7 @@ fun ArticleScreen(
                 ReaderEdges(listState = listState)
             }
 
-            // How far in, for a story longer than a screen: under the text, above Read aloud.
+            // How far in, for a story longer than a screen: under the text.
             ReaderProgressLine(
                 progress =
                     rememberReaderProgress(
@@ -383,14 +346,13 @@ fun ArticleScreen(
                     ),
             )
 
-            // Read aloud lives in the strip under the text, where an episode's player is, not in
-            // the bar: the bar keeps its width for the feed's name. Not for an episode, which
-            // has its own sound.
-            if (article != null && article?.enclosure?.isAudio != true) {
+            // While it is reading aloud (or getting ready to), its strip is under the text, where
+            // an episode's player is. It is started from the menu. Not for an episode, which has
+            // its own sound.
+            if (readAloudOpen && article != null && article?.enclosure?.isAudio != true) {
                 ReadAloudPanel(
                     compact = sideways,
-                    open = readAloudOpen,
-                    onToggle = viewModel::toggleReadAloud,
+                    onStop = viewModel::toggleReadAloud,
                     state = readAloud,
                     timeline = timeline,
                     onPlayOrPause = viewModel::playOrPauseReadAloud,
@@ -421,6 +383,51 @@ fun ArticleScreen(
         }
     }
 
+    if (menuOpen) {
+        val item = article
+        val isEpisode = item?.enclosure?.isAudio == true
+        ArticleMenu(
+            entries =
+                buildList {
+                    if (item != null && !isEpisode) {
+                        add(
+                            MenuEntry(
+                                stringResource(if (readAloudOpen) R.string.read_aloud_close else R.string.read_aloud),
+                                viewModel::toggleReadAloud,
+                            ),
+                        )
+                    }
+                    add(
+                        MenuEntry(
+                            stringResource(if (showingFullText) R.string.show_summary else R.string.fetch_full_article),
+                        ) { viewModel.toggleFullText() },
+                    )
+                    // The setting is in settings, where it is set once. This is the same setting
+                    // reached from the one screen where the size is a question you can actually
+                    // answer, because the page you are judging is behind it.
+                    add(MenuEntry(stringResource(R.string.text_scale)) { scaleOpen = true })
+                    // An article is read once opened and an episode once heard to the end; this
+                    // says so, or takes it back, by hand.
+                    if (item != null) {
+                        add(
+                            MenuEntry(
+                                stringResource(
+                                    when {
+                                        isEpisode && item.unread -> R.string.mark_played
+                                        isEpisode -> R.string.mark_unplayed
+                                        item.unread -> R.string.mark_read
+                                        else -> R.string.mark_unread
+                                    },
+                                ),
+                            ) { viewModel.togglePlayed() },
+                        )
+                    }
+                },
+            onDismiss = { menuOpen = false },
+        )
+    }
+    }
+
     if (qrOpen && articleLink != null) {
         QrLinkDialog(link = articleLink, onDismiss = { qrOpen = false })
     }
@@ -447,17 +454,3 @@ private fun TextToDisplay.messageRes(): Int =
         TextToDisplay.FAILED_NOT_HTML -> R.string.failed_to_fetch_full_article_not_html
         TextToDisplay.FAILED_FULLTEXT_TOO_LARGE -> R.string.failed_to_fetch_full_article_too_large
     }
-
-/** A word in the top bar, where a bar icon would not say enough; 48 dp to press. */
-@Composable
-private fun BarText(
-    text: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier.heightIn(min = 48.dp).clickable(onClick = onClick).padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        TextMMD(text = text, style = MaterialTheme.typography.bodyMedium)
-    }
-}

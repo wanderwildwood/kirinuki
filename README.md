@@ -15,7 +15,7 @@ Mudita's MMD design system.
 | | |
 |---|---|
 | ![The feeds, podcasts and reading kept apart](screenshots/1-feeds.png) | ![A feed's articles](screenshots/2-articles.png) |
-| ![An article, with Read aloud](screenshots/3-article.png) | ![A capsule, over Gemini](screenshots/4-capsule.png) |
+| ![An article](screenshots/3-article.png) | ![A capsule, over Gemini](screenshots/4-capsule.png) |
 
 ## What it is
 
@@ -61,7 +61,7 @@ Three screens. The feeds, what is in one, and the thing itself.
   **Remove downloaded articles** (after 7, 30 or 90 days, or never; 30 to begin with) and
   **Clear downloaded articles**. Neither touches a kept (starred) article; anything removed
   is fetched again when you next open it.
-- **Read aloud**, from a button under the text, with the phone's own text-to-speech voice. The sentence being read is
+- **Read aloud**, from the article's menu, with the phone's own text-to-speech voice. The sentence being read is
   underlined and the page turns with it; a row of steps under the text goes to another part
   of the article, and the buttons go back or on a sentence. Nothing on the screen changes
   between two sentences.
@@ -150,8 +150,8 @@ feeds are not refreshed in the background. Mudita's own apps are on its allow li
 to be added, once.
 
 Kompakt's Settings has no way in to DuraSpeed: no menu entry, and no search box to look for it
-in. Feeds has one: on a phone with DuraSpeed, its Settings has an **Open DuraSpeed** row that
-goes to DuraSpeed's App info page. Then:
+in. Feeds has one: on a phone with DuraSpeed, its Settings, under Fetching, has an **Open DuraSpeed** row;
+**Continue** there goes to DuraSpeed's App info page. Then:
 
 1. Tap **Open** on DuraSpeed's App info page.
 2. Switch **Feeds** on in the list. **On means allowed** to run in the background, which is

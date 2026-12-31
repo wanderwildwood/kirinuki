@@ -37,7 +37,7 @@ import com.wanderwildwood.kirinuki.model.readaloud.ReadAloudTimeline
 import com.wanderwildwood.kirinuki.ui.compose.theme.Icons
 
 /**
- * Read aloud, under the text: where it is, a row of steps to go to another part of the article,
+ * Read aloud, under the text while it is open: where it is, a row of steps to go to another part of the article,
  * and the buttons. Fixed below the page like the episode panel, and for the same reasons.
  *
  * Nothing in it moves while the voice reads a sentence. The line and the steps change when the
@@ -46,8 +46,7 @@ import com.wanderwildwood.kirinuki.ui.compose.theme.Icons
  */
 @Composable
 fun ReadAloudPanel(
-    open: Boolean,
-    onToggle: () -> Unit,
+    onStop: () -> Unit,
     state: ReadAloudPlayer.State,
     timeline: ReadAloudTimeline,
     onPlayOrPause: () -> Unit,
@@ -58,11 +57,9 @@ fun ReadAloudPanel(
     val index = state.index.coerceIn(0, (timeline.size - 1).coerceAtLeast(0))
     val usable = state.engine == ReadAloudPlayer.Engine.READY && timeline.size > 0
 
-    // Sideways the screen is short, so the text keeps the room: Read aloud and Stop are in the top
-    // bar, nothing is under the text while it is closed, and open it is one row, where the voice is
+    // Sideways the screen is short, so the text keeps the room: one row, where the voice is, Stop
     // and the three buttons.
     if (compact) {
-        if (!open) return
         Column(modifier = modifier.fillMaxWidth()) {
             HorizontalDividerMMD()
             Row(
@@ -83,6 +80,12 @@ fun ReadAloudPanel(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                OutlinedButtonMMD(
+                    onClick = onStop,
+                    modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp),
+                ) {
+                    TextMMD(text = stringResource(R.string.read_aloud_close))
+                }
                 PanelIcon(
                     icon = Icons.Rewind,
                     description = stringResource(R.string.read_aloud_back),
@@ -110,21 +113,19 @@ fun ReadAloudPanel(
     Column(modifier = modifier.fillMaxWidth()) {
         HorizontalDividerMMD()
 
-        // Closed, the strip is this one quiet button and nothing else. Open, the same button
-        // closes it, beside where the voice is.
+        // Where the voice is, and Stop beside it.
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(top = 8.dp, bottom = if (open) 0.dp else 10.dp),
+                    .padding(top = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             TextMMD(
                 text =
                     when {
-                        !open -> ""
                         timeline.size == 0 -> stringResource(R.string.read_aloud_nothing)
                         state.engine == ReadAloudPlayer.Engine.STARTING -> stringResource(R.string.read_aloud_starting)
                         state.engine == ReadAloudPlayer.Engine.NONE -> stringResource(R.string.read_aloud_no_engine)
@@ -135,14 +136,12 @@ fun ReadAloudPanel(
                 modifier = Modifier.weight(1f),
             )
             OutlinedButtonMMD(
-                onClick = onToggle,
+                onClick = onStop,
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
-                TextMMD(text = stringResource(if (open) R.string.read_aloud_close else R.string.read_aloud))
+                TextMMD(text = stringResource(R.string.read_aloud_close))
             }
         }
-
-        if (!open) return@Column
 
         if (usable) {
             SeekSteps(

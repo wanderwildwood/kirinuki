@@ -125,9 +125,9 @@
   <string name="only_when_charging">Only when charging</string>
   <string name="image_loading">Image loading</string>
   <string name="no_activity_for_link">Install something to open this link with first</string>
-  <string name="check_for_updates">Look for new articles…</string>
+  <string name="check_for_updates">Look for new articles</string>
   <string name="duraspeed_open">Open DuraSpeed</string>
-  <string name="duraspeed_open_summary">This phone stops apps in the background, so feeds are not refreshed until Feeds is allowed. Tap Open, then switch Feeds on. On means allowed.</string>
+  <string name="duraspeed_open_summary">This phone stops apps in the background, so feeds are not refreshed until Feeds is allowed. Continue, tap Open on the next page, then switch Feeds on. On means allowed.</string>
   <string name="on_startup">Upon app start</string>
   <string name="block_list">Block list</string>
   <string name="block_list_description">Hides articles with titles containing any of these filters. Example filters:</string>
@@ -193,7 +193,7 @@
 
   <string name="failed_to_parse">Could not parse %1$s</string>
 
-  <string name="fetch_full_article">Fetch full article</string>
+  <string name="fetch_full_article">Full article</string>
   <string name="fetch_full_articles_by_default">Fetch full articles by default</string>
   <string name="failed_to_fetch_full_article">Could not fetch full article</string>
   <string name="failed_to_open_article">Could not open article</string>
@@ -263,7 +263,7 @@
   <string name="explanation_permission_notifications">Permission must be granted before notifications can be enabled.</string>
   <string name="article_image">Article image</string>
   <string name="feed_icon">Feed Icon</string>
-  <string name="text_scale">Text scale</string>
+  <string name="text_scale">Text size</string>
   <string name="page_back">Back a page</string>
   <string name="page_on">On a page</string>
 
@@ -733,4 +733,18 @@
     <string name="page_arrow_previous">Previous page</string>
     <string name="page_arrow_next">Next page</string>
     <string name="selection_more">More</string>
+  <string name="article_menu">More</string>
+  <string name="article_menu_close">Close menu</string>
+  <string name="settings_page_reading">Reading</string>
+  <string name="settings_page_fetching">Fetching</string>
+  <string name="settings_page_podcasts">Podcasts</string>
+  <string name="settings_page_feeds">Feeds</string>
+  <string name="settings_reading_value">Text size %1$s</string>
+  <string name="capsule_certificates_count">%1$d remembered</string>
+  <string name="duraspeed_open_value">Needed to refresh in the background</string>
+  <string name="open_title_in_browser_none">No browser on this phone</string>
+  <string name="settings_off">Off</string>
+  <string name="settings_on">On</string>
+  <string name="settings_explain">Explain</string>
+  <string name="settings_continue">Continue</string>
 </resources>
