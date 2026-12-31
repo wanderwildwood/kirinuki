@@ -10,7 +10,7 @@
   <string name="url">URL</string>
   <string name="tag">Tag</string>
   <string name="add_feed_search_hint">Feed URL</string>
-  <string name="title">Title</string>
+  <string name="feed_name">Name</string>
   <string name="nostr_feed_description">Nostr articles by %1$s</string>
 
   <string name="by_author_on_date" comment="1 is the author, 2 is the date. So the default format will be shown as&#10;&#10;John Smith, Saturday, 9 January 2021 15:49&#10;&#10;if better for other language, it can be changed. For example &#10;&#10;%1$s on %2$s:&#10;&#10;John Smith on Saturday, 9 January 2021 15:49">%1$s, %2$s</string>
@@ -483,7 +483,7 @@
   <string name="open_title_in_browser_detail">The article title opens the page it came from. Off by default: Feeds renders the article itself.</string>
   <string name="open_title_in_browser_no_browser">Nothing on this phone opens a web page, so there is nowhere for the title to go.</string>
   <string name="feed_folder">Folder</string>
-  <string name="full_text_by_default">Always fetch the whole article</string>
+  <string name="full_text_by_default">Full text of every article</string>
   <string name="full_text_by_default_detail">Fetch each article from its own page when this feed syncs, rather than reading only what the feed carries. Slower, and more to download.</string>
   <string name="block_rules">Block rules</string>
   <string name="block_rules_desc">One rule per line, written as Field=pattern. The fields are Title, URL, Author, Tag and Content, and the pattern is a regular expression matched anywhere in the field. Begin it with (?i) to ignore case. A matching article is never downloaded, and removing the rule later does not bring it back.</string>
@@ -491,6 +491,11 @@
   <string name="allow_rules_desc">Written the same way. If there is anything here at all, only articles matching one of these lines are downloaded. A Tag rule is skipped for an article that carries no tags, so a feed without them is not emptied by a Tag rule alone.</string>
   <string name="article_rules_placeholder">Title=(?i)sponsored</string>
   <string name="article_rules_effect">Rules take effect on the next fetch. Articles already here are left alone.</string>
+  <string name="rules_for_what_comes_in">Rules for what comes in</string>
+  <string name="rules_title">Rules</string>
+  <string name="rules_set">Set for this feed</string>
+  <string name="rules_line_ignored">Some lines are ignored</string>
+  <string name="folders_in_use">Folders in use</string>
   <string name="rule_error_missing_separator">Line %1$d: no \'=\' in it. This line is ignored.</string>
   <string name="rule_error_unknown_field">Line %1$d: \'%2$s\' is not one of the fields. This line is ignored.</string>
   <string name="rule_error_empty_pattern">Line %1$d: the pattern is empty, which would match everything. This line is ignored.</string>
